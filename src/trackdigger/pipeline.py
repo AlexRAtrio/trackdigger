@@ -117,6 +117,7 @@ class Engine:
         self._run_lock = threading.Lock()
         self.auth = YouTubeAuth(settings)
         self.recs = Recommender(self)
+        self.state.backup("start", min_age=6 * 3600)  # at most one every 6 hours
         self.ai = AIClient()
 
     # runs ------------------------------------------------------------------------------
@@ -134,6 +135,7 @@ class Engine:
         if not self._run_lock.acquire(blocking=False):
             raise RuntimeError("A run is already in progress")
         job = self.job = job or Job()
+        self.state.backup("before-sync", min_age=3600)
         job.label, job.running, job.started_at = "Sync", True, now()
         if on_line:
             original = job.say
@@ -662,6 +664,7 @@ class Engine:
         album arrived, so both move from the artist's folder into the album's folder). Re-tags
         only what changed and never re-encodes audio."""
         job = job or Job()
+        self.state.backup("before-regroup", min_age=60)
         groups = self._groups()
         moved = 0
         for t in self.state.tracks(status="written"):

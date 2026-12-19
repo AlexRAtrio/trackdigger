@@ -141,3 +141,18 @@ def test_tidy_page_and_actions(engine, filed, settings, monkeypatch):
     pid = engine.state.ai_proposals()[0]["id"]
     client.post("/tidy/act", data={"ids": [pid], "action": "reject"})
     assert engine.state.ai_proposals(status="proposed") == []
+
+
+def test_state_backups_are_consistent_rate_limited_and_pruned(engine):
+    st = engine.state
+    folder = st.path.parent / "backups"
+    assert len(list(folder.glob("state-*.sqlite"))) == 1  # the one made when the app started
+    assert st.backup("again", min_age=3600) is None  # too soon after the last one
+    first = st.backup("manual")
+    assert first and first.exists()
+    import sqlite3
+
+    assert sqlite3.connect(first).execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    for i in range(25):
+        st.backup(f"n{i}", keep=5)
+    assert len(list(folder.glob("state-*.sqlite"))) == 5

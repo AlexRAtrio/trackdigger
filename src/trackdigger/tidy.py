@@ -127,6 +127,7 @@ def find(engine: Engine, job: Job) -> int:
 def apply(engine: Engine, ids: list[int], job: Job | None = None) -> dict[str, int]:
     """Apply approved proposals, then re-file the songs they touched."""
     done = {"applied": 0, "skipped": 0}
+    engine.state.backup("before-tidy", min_age=60)
     touched: set[str] = set()
     st = engine.state
     wanted = {p["id"]: p for p in st.ai_proposals(status="proposed")}

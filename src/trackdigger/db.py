@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+import time
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -293,6 +294,28 @@ class State:
     @classmethod
     def for_library(cls, library: Path) -> State:
         return cls(library / ".trackdigger" / "state.sqlite")
+
+    def backup(self, reason: str, min_age: float = 0, keep: int = 20) -> Path | None:
+        """Copy the state database to ``backups/`` next to it (a consistent copy, safe while the
+        app runs). Skipped if the newest backup is younger than ``min_age`` seconds. Only the
+        newest ``keep`` are kept. Returns the new file, or None if skipped."""
+        folder = self.path.parent / "backups"
+        folder.mkdir(parents=True, exist_ok=True)
+        existing = sorted(folder.glob("state-*.sqlite"))
+        if existing and time.time() - existing[-1].stat().st_mtime < min_age:
+            return None
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        safe = "".join(c if c.isalnum() else "-" for c in reason)[:30]
+        dest = folder / f"state-{stamp}-{safe}.sqlite"
+        with self.lock:
+            target = sqlite3.connect(dest)
+            try:
+                self.conn.backup(target)
+            finally:
+                target.close()
+        for old in sorted(folder.glob("state-*.sqlite"))[:-keep]:
+            old.unlink(missing_ok=True)
+        return dest
 
     def close(self) -> None:
         self.conn.close()
