@@ -94,3 +94,16 @@ def test_finished_run_reloads_the_page_so_counts_are_fresh(client, engine):
     engine.run()
     assert client.get("/job?poll=1").headers.get("HX-Refresh") == "true"
     assert "HX-Refresh" not in client.get("/job").headers
+
+
+def test_library_browse_play_and_cover(client, engine, settings):
+    settings.auto_approve = 0.5
+    engine.add_playlist(URL)
+    engine.run()
+    page = client.get("/library").text
+    assert 'id="lib-search"' in page and 'data-sort="title"' in page and "album-card" in page
+    t = engine.state.tracks(status="written")[0]
+    r = client.get(f"/library/file/{t.video_id}")
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg"
+    assert client.get(f"/library/cover/{t.video_id}").headers["content-type"].startswith("image/")
+    assert client.get("/library/file/nope").status_code == 404

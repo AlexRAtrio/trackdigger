@@ -1,22 +1,86 @@
 {% extends "base.html" %}
 {% block title %}Library · TrackDigger{% endblock %}
 {% block content %}
-<h1>Library</h1>
-<p class="muted">{{ tracks|length }} songs in <code>{{ settings.library }}</code>. Open any song to fix its tags or trims; saving re-writes the file.</p>
-<div class="panel">
-  <table>
-    <tr><th>Artist</th><th>Album</th><th>#</th><th>Title</th><th>File</th></tr>
-    {% for t in tracks %}
-    <tr>
-      <td>{{ t.album_artist or t.artist or "?" }}</td>
-      <td>{{ t.album or "Singles" }}{% if t.year %} <span class="muted">({{ t.year }})</span>{% endif %}</td>
-      <td class="muted">{{ t.track_no or "" }}</td>
-      <td><a href="/track/{{ t.video_id }}">{{ t.title }}</a></td>
-      <td class="muted" style="font-size:.75rem">{{ t.output_path.replace(settings.library|string, "")[1:] if t.output_path else "" }}</td>
-    </tr>
-    {% endfor %}
-  </table>
+<div class="row">
+  <h1>Library</h1>
+  <span class="muted">{% if tracks %}<span id="lib-count">{{ tracks|length }}</span> of {% endif %}{{ tracks|length }} songs in <code>{{ settings.library }}</code></span>
 </div>
+
+{% if tracks %}
+<div class="lib-bar row">
+  <input id="lib-search" type="search" class="grow" placeholder="Search artist, album or title  ( / )" autocomplete="off" value="{{ q }}">
+  <div class="seg" role="tablist">
+    <button type="button" data-view="songs" class="small">Songs</button>
+    <button type="button" data-view="albums" class="small">Albums</button>
+  </div>
+</div>
+
+<div class="lib">
+  <aside class="lib-artists panel">
+    <h3>Artists</h3>
+    <a href="#" data-artist="" class="active">All <span class="muted">{{ tracks|length }}</span></a>
+    {% for name, n in artists %}
+    <a href="#" data-artist="{{ name }}">{{ name }} <span class="muted">{{ n }}</span></a>
+    {% endfor %}
+  </aside>
+
+  <section class="lib-main">
+    <div id="lib-songs" class="panel">
+      <table class="lib-table">
+        <thead><tr>
+          <th></th>
+          <th data-sort="title">Title</th>
+          <th data-sort="artist">Artist</th>
+          <th data-sort="album">Album</th>
+          <th data-sort="year" class="num">Year</th>
+          <th data-sort="no" class="num">#</th>
+          <th data-sort="length" class="num">Length</th>
+          <th data-sort="added">Added</th>
+        </tr></thead>
+        <tbody>
+        {% for t in tracks %}
+        <tr data-id="{{ t.video_id }}"
+            data-title="{{ t.title or '' }}" data-artist="{{ t.album_artist or t.artist or '' }}"
+            data-track-artist="{{ t.artist or '' }}" data-album="{{ t.album or 'Singles' }}"
+            data-year="{{ t.year or '' }}" data-no="{{ t.track_no or '' }}"
+            data-length="{{ (t.duration or 0)|int }}" data-added="{{ t.added_at }}">
+          <td><button class="play small" title="Play">▶</button></td>
+          <td><a href="/track/{{ t.video_id }}">{{ t.title }}</a>{% if t.album_artist and t.artist and t.artist != t.album_artist %} <span class="muted">· {{ t.artist }}</span>{% endif %}</td>
+          <td><a href="#" class="to-artist">{{ t.album_artist or t.artist or "?" }}</a></td>
+          <td><a href="#" class="to-album">{{ t.album or "Singles" }}</a></td>
+          <td class="num muted">{{ t.year or "" }}</td>
+          <td class="num muted">{{ t.track_no or "" }}</td>
+          <td class="num muted">{{ t.duration|mmss if t.duration else "" }}</td>
+          <td class="muted">{{ t.added_at[:10] }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <p id="lib-empty" class="muted" hidden>No songs match.</p>
+    </div>
+
+    <div id="lib-albums" class="album-grid" hidden>
+      {% for a in albums %}
+      <a href="#" class="album-card" data-artist="{{ a.artist }}" data-album="{{ a.album }}">
+        <img src="/library/cover/{{ a.cover_id }}" alt="" loading="lazy">
+        <b>{{ a.album }}</b>
+        <span class="muted">{{ a.artist }}{% if a.year %} · {{ a.year }}{% endif %} · {{ a.count }} song{{ "s" if a.count != 1 }}</span>
+      </a>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+
+<div id="player" class="player" hidden>
+  <img id="player-cover" alt="">
+  <div class="grow"><b id="player-title"></b><div id="player-artist" class="muted"></div></div>
+  <audio id="player-audio" controls></audio>
+</div>
+<script src="/static/library.js"></script>
+{% else %}
+<div class="panel muted">Nothing here yet. Add a playlist and press Sync.</div>
+{% endif %}
+
 {% if skipped %}
 <h2>Skipped</h2>
 <div class="panel"><table>{% for t in skipped %}<tr>

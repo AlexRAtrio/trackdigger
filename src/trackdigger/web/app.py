@@ -12,11 +12,11 @@ import webbrowser
 from pathlib import Path
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .. import __version__
+from .. import __version__, library
 from ..config import Settings, save_settings
 from ..pipeline import Engine, Job
 
@@ -156,8 +156,58 @@ def create_app(settings: Settings, engine: Engine | None = None) -> FastAPI:
                 t.title or "",
             ),
         )
+        artists: dict[str, int] = {}
+        albums: dict[tuple[str, str], dict] = {}
+        for t in tracks:
+            name = t.album_artist or t.artist or "?"
+            artists[name] = artists.get(name, 0) + 1
+            a = albums.setdefault(
+                (name, t.album or "Singles"),
+                {"artist": name, "album": t.album or "Singles", "year": None, "count": 0},
+            )
+            a["count"] += 1
+            a["year"] = a["year"] or t.year
+            a.setdefault("cover_id", t.video_id)
         skipped = e.state.tracks(status="skipped")
-        return page(request, "library.html", tracks=tracks, skipped=skipped)
+        return page(
+            request,
+            "library.html",
+            tracks=tracks,
+            skipped=skipped,
+            artists=sorted(artists.items(), key=lambda kv: kv[0].lower()),
+            albums=sorted(
+                albums.values(),
+                key=lambda a: (a["artist"].lower(), a["album"] == "Singles", a["album"].lower()),
+            ),
+            q=request.query_params.get("q", ""),
+        )
+
+    def _library_file(video_id: str) -> Path:
+        e = eng()
+        try:
+            t = e.state.get(video_id)
+        except KeyError as err:
+            raise HTTPException(404) from err
+        path = Path(t.output_path or "")
+        library_root = Path(e.settings.library).resolve()
+        if not t.output_path or not path.is_file() or library_root not in path.resolve().parents:
+            raise HTTPException(404, "Not in the library")
+        return path
+
+    @app.get("/library/file/{video_id}")
+    def library_file(video_id: str):
+        return FileResponse(_library_file(video_id), media_type="audio/mpeg")
+
+    @app.get("/library/cover/{video_id}")
+    def library_cover(video_id: str):
+        path = _library_file(video_id)
+        data = library.read_cover(path)
+        if data:
+            return Response(data, media_type="image/jpeg", headers={"Cache-Control": "max-age=300"})
+        folder = path.parent / "cover.jpg"
+        if folder.is_file():
+            return FileResponse(folder, media_type="image/jpeg")
+        return FileResponse(HERE / "static" / "mark.png", media_type="image/png")
 
     @app.get("/track/{video_id}", response_class=HTMLResponse)
     def track_page(request: Request, video_id: str):
