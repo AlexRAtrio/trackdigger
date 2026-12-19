@@ -11,13 +11,14 @@
     <form hx-post="/recommendations/find" hx-target="#job" hx-swap="outerHTML">
       <button class="primary" {{ 'disabled' if job.running }}>Find recommendations</button>
     </form>
-    <span class="muted">Last.fm: {% if has_lastfm %}<b class="conf high">key set</b>{% else %}<b class="conf low">no key</b> (Settings){% endif %}</span>
     <span class="muted">YouTube:
       {% if yt_connected %}<b class="conf high">connected</b>
         <form method="post" action="/recommendations/disconnect" style="display:inline"><button class="small">Disconnect</button></form>
       {% elif yt_logging_in %}<b class="conf mid">waiting for you to sign in in the other tab…</b>
       {% elif yt_configured %}<form method="post" action="/recommendations/connect" style="display:inline"><button class="small primary">Connect YouTube</button></form>
-      {% else %}<b class="conf low">not set up</b> (Settings → Recommendations, see docs/recommendations.md){% endif %}
+      {% else %}<b class="conf low">no Google credentials found</b>
+        <div class="muted" style="font-size:.8rem">Save the JSON you download from Google Cloud as <code>.credentials</code> in the folder where you run <code>trackdigger</code>, or in <code>{{ yt_credential_paths[-1] }}</code>. Steps: <code>docs/recommendations.md</code>.</div>{% endif %}
+      {% if yt_credentials and not yt_connected and not yt_logging_in %}<span class="muted" style="font-size:.8rem">(credentials read from {{ yt_credentials }})</span>{% endif %}
     </span>
   </div>
   {% include "_job.html" %}
@@ -74,7 +75,7 @@
       </tr>
     {% endfor %}</table>
   {% else %}
-    <p class="muted">Nothing in a trial playlist yet.{% if not has_lastfm %} Add a Last.fm key in Settings.{% endif %}{% if not yt_connected %} Connect YouTube to fill the playlists.{% endif %}</p>
+    <p class="muted">Nothing in a trial playlist yet.{% if not yt_connected %} Connect YouTube to fill the playlists.{% endif %}</p>
   {% endif %}
   {% if waiting_similar %}<p class="muted">{{ waiting_similar|length }} similar song(s) are waiting for YouTube to be connected.</p>{% endif %}
   <p class="muted">So far: {{ rec_counts.get("accepted", 0) }} moved into a playlist, {{ rec_counts.get("downloaded", 0) }} downloaded from your approvals, {{ rec_counts.get("rejected", 0) }} rejected{% if rec_counts.get("not_found") %}, {{ rec_counts.get("not_found") }} not found on YouTube{% endif %}.</p>

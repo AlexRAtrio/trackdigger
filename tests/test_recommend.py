@@ -1,4 +1,5 @@
 import json
+import sys
 import time
 
 import httpx
@@ -102,6 +103,24 @@ def test_artist_top_tracks_needs_the_right_artist(tmp_path):
     assert top[0]["title"] == "Pesto" and top[0]["album"] == "Evergreen"
 
 
+def test_related_artist_songs_come_from_deezer_without_a_key(tmp_path):
+    def handler(request):
+        path = request.url.path
+        if path.endswith("/search/artist"):
+            return httpx.Response(200, json={"data": [{"id": 1, "name": "Calcutta"}]})
+        if path.endswith("/artist/1/related"):
+            return httpx.Response(200, json={"data": [{"id": 7, "name": "Coez"},
+                                                      {"id": 8, "name": "Gazzelle"}]})  # fmt: skip
+        who = {"/artist/7/top": "Coez Song", "/artist/8/top": "Gaz Song"}
+        name = next(v for k, v in who.items() if path.endswith(k))
+        return httpx.Response(200, json={"data": [{"title": name, "title_short": name}]})
+
+    songs = sources.related_artist_songs(_http(handler, tmp_path), "Calcutta", per_artist=1)
+    assert [(s["artist"], s["title"]) for s in songs] == [
+        ("Coez", "Coez Song"), ("Gazzelle", "Gaz Song")]  # fmt: skip
+    assert songs[0]["match"] > songs[1]["match"]
+
+
 def test_similar_tracks_parses_lastfm(tmp_path):
     def handler(request):
         assert request.url.params["method"] == "track.getSimilar"
@@ -164,8 +183,8 @@ def fake_sources(monkeypatch):
     )
     monkeypatch.setattr(
         sources,
-        "similar_tracks",
-        lambda http, key, artist, title, limit=8: [
+        "related_artist_songs",
+        lambda http, artist, artists=3, per_artist=2: [
             {"artist": "Coez", "title": "La musica non c'è", "match": 0.9},
             {"artist": "Calcutta", "title": "Gaetano", "match": 0.95},  # owned
             {"artist": "Nobody", "title": "Weak", "match": 0.05},
@@ -177,7 +196,12 @@ def test_find_proposes_only_missing_songs_and_never_downloads(engine, backend, f
     _library(engine, backend)
     engine.recs.find(Job())
     got = {(r["kind"], r["title"]) for r in engine.state.recommendations()}
-    assert got == {("album", "Limonata"), ("album", "Le Barche"), ("artist", "Pesto")}
+    assert got == {
+        ("album", "Limonata"),
+        ("album", "Le Barche"),
+        ("artist", "Pesto"),
+        ("similar", "La musica non c'è"),  # waits: YouTube isn't connected
+    }
     assert backend.downloads == [] and backend.searches == []  # nothing fetched, nothing searched
     assert engine.state.tracks(status="new") == []
 
@@ -188,7 +212,7 @@ def test_a_suggestion_is_never_made_twice(engine, backend, fake_sources):
     first = engine.state.recommendations(kind="album")
     engine.state.set_recommendations([first[0]["id"]], "rejected")
     engine.recs.find(Job())
-    assert len(engine.state.recommendations()) == 3
+    assert len(engine.state.recommendations()) == 4
     assert [r["status"] for r in engine.state.recommendations() if r["id"] == first[0]["id"]] == [
         "rejected"
     ]
@@ -268,7 +292,6 @@ def test_similar_songs_go_to_the_recommendations_playlist_and_are_tracked(
     engine, backend, fake_sources, tmp_path
 ):
     _library(engine, backend)
-    engine.settings.lastfm_key = "key"
     yt = FakeYouTube()
     _connect(engine, tmp_path, yt)
     backend.search_results["Coez La musica non c'è"] = [
@@ -280,6 +303,7 @@ def test_similar_songs_go_to_the_recommendations_playlist_and_are_tracked(
     assert [a["resourceId"]["videoId"] for a in yt.added] == ["coez0000001"]
     [rec] = engine.state.recommendations(kind="similar")
     assert rec["status"] == "in_trial" and backend.downloads == []
+    assert (rec["artist"], rec["title"]) == ("Coez", "La musica non c'è")
     assert engine.state.get_playlist(rec["playlist_id"]).rec_playlist_id == "PLTRIAL"
 
     engine.recs.find(Job())  # again: nothing is added twice
@@ -296,10 +320,9 @@ def test_similar_songs_go_to_the_recommendations_playlist_and_are_tracked(
 
 def test_similar_songs_wait_when_youtube_is_not_connected(engine, backend, fake_sources):
     _library(engine, backend)
-    engine.settings.lastfm_key = "key"
     engine.recs.find(Job())
     [rec] = engine.state.recommendations(kind="similar")
-    assert rec["status"] == "proposed"
+    assert rec["status"] == "proposed" and rec["reason"] == "By an artist similar to Calcutta"
     assert backend.searches == []
 
 
@@ -338,7 +361,8 @@ def test_login_uses_pkce_and_stores_the_tokens(settings, tmp_path):
         time.sleep(0.1)
     assert auth.connected and not auth.login_error
     assert calls[0]["code"] == "abc" and calls[0]["code_verifier"]
-    assert oct((tmp_path / "t.json").stat().st_mode & 0o777) == "0o600"
+    if sys.platform != "win32":  # Windows has no Unix file modes
+        assert oct((tmp_path / "t.json").stat().st_mode & 0o777) == "0o600"
 
 
 def test_login_refuses_a_wrong_state(settings, tmp_path):
@@ -389,3 +413,16 @@ def test_key_normalisation():
     assert key_of("Calcutta", "Gaetano (Live)") == key_of("calcutta", "Gaetano")
     assert recommend.MIN_OWNED_FOR_ALBUM == 2
     assert Track(video_id="x", yt_title="t").origin == "playlist"
+
+
+def test_google_credentials_are_read_from_the_downloaded_json(settings, tmp_path):
+    from trackdigger.ytauth import client_credentials
+
+    f = tmp_path / ".credentials"
+    f.write_text(json.dumps({"installed": {"client_id": "cid", "client_secret": "sec",
+                                           "redirect_uris": ["http://localhost"]}}))  # fmt: skip
+    assert client_credentials(settings, [tmp_path / "nope", f]) == ("cid", "sec", str(f))
+    assert client_credentials(settings, [tmp_path / "nope"]) == ("", "", "")
+    assert YouTubeAuth(settings, tmp_path / "t.json").configured is (
+        client_credentials(settings)[0] != ""
+    )

@@ -31,19 +31,11 @@
   <h2>Recommendations</h2>
   <div class="fields">
     <div>
-      <label>Last.fm API key (free at last.fm/api/account/create)</label>
+      <label>Last.fm API key (optional: Last.fm now charges for keys; without one, Deezer's related artists are used)</label>
       <input name="lastfm_key" value="{{ settings.lastfm_key }}" autocomplete="off">
     </div>
-    <div>
-      <label>Google OAuth client ID (Desktop app)</label>
-      <input name="google_client_id" value="{{ settings.google_client_id }}" autocomplete="off">
-    </div>
-    <div>
-      <label>Google OAuth client secret</label>
-      <input name="google_client_secret" type="password" value="{{ settings.google_client_secret }}" autocomplete="off">
-    </div>
   </div>
-  <p class="muted">Kept only in this settings file on your computer. Connect YouTube from the <a href="/recommendations">Recommendations</a> page. Steps: <code>docs/recommendations.md</code>.</p>
+  <p class="muted">YouTube sign-in uses the Google credentials file saved as <code>.credentials</code>. See the <a href="/recommendations">Recommendations</a> page and <code>docs/recommendations.md</code>.</p>
   <p class="muted">TrackDigger never cuts anything by itself. It can suggest trims for you to accept or ignore under Review:</p>
   <p><label style="display:inline"><input type="checkbox" name="suggest_silence" value="true" {{ 'checked' if settings.suggest_silence }}> Suggest cutting long silences (3 s or more) at the start or end</label></p>
   <p><label style="display:inline"><input type="checkbox" name="suggest_sponsorblock" value="true" {{ 'checked' if settings.suggest_sponsorblock }}> Suggest cutting non-music parts reported to SponsorBlock (applause, talking, intros)</label></p>

@@ -5,7 +5,8 @@ Nothing here downloads anything on its own.
 * *From your library* (album and artist): the missing songs of albums you have, and an artist's
   best-known songs. They wait in the app until you approve them, and only approved ones are
   downloaded (on the next Sync).
-* *Wider discovery*: Last.fm's "similar songs" are found on YouTube and added to a private
+* *Wider discovery*: songs by artists similar to yours (Deezer's "related artists", or Last.fm
+  if you have a key) are found on YouTube and added to a private
   ``<playlist>_recommendations`` playlist on your YouTube account. You listen there and move the
   ones you like into the real playlist, and the next Sync downloads them like any other song.
 
@@ -112,12 +113,9 @@ class Recommender:
         job.say("Looking for popular songs by your artists…")
         found += self._from_artists(job, owned)
         job.checkpoint()
-        if self.engine.settings.lastfm_key:
-            job.say("Asking Last.fm for similar songs…")
-            found += self._from_similar(job, owned)
-            self.add_to_trial(job)
-        else:
-            job.say("No Last.fm key yet: add one in Settings to get similar-song suggestions.")
+        job.say("Looking for songs from similar artists…")
+        found += self._from_similar(job, owned)
+        self.add_to_trial(job)
         job.say(f"Found {found} new suggestion{'s' if found != 1 else ''}.")
         return found
 
@@ -180,12 +178,16 @@ class Recommender:
         return added
 
     def _from_similar(self, job: Job, owned: list[tuple[str, str]]) -> int:
-        key = self.engine.settings.lastfm_key
+        key = self.engine.settings.lastfm_key  # optional: Last.fm's API is paid now
         added = 0
         for seed in self.state.least_recent_seeds(SEEDS_PER_RUN):
             job.checkpoint()
             n = 0
-            for s in sources.similar_tracks(self.engine.http, key, seed.artist, seed.title):
+            if key:
+                similar = sources.similar_tracks(self.engine.http, key, seed.artist, seed.title)
+            else:
+                similar = sources.related_artist_songs(self.engine.http, seed.artist)
+            for s in similar:
                 if n >= SIMILAR_PER_SEED:
                     break
                 if s["match"] < SIMILAR_MIN_MATCH or self._is_owned(owned, s["artist"], s["title"]):
@@ -197,7 +199,9 @@ class Recommender:
                     "similar",
                     s["artist"],
                     s["title"],
-                    f"Similar to {seed.artist} – {seed.title}",
+                    f"Similar to {seed.artist} – {seed.title}"
+                    if key
+                    else f"By an artist similar to {seed.artist}",
                     playlist_id=playlist_id,
                     seed_id=seed.video_id,
                 ):

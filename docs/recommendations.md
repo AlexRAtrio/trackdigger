@@ -28,25 +28,21 @@ YouTube for each one and only accepts a video with the right artist and title, a
 length, that isn't a karaoke, live, cover or remix version. If it can't find one, it says so
 rather than guessing.
 
-### 2. Wider discovery: a trial playlist on YouTube (needs two setups below)
+### 2. Wider discovery: a trial playlist on YouTube (needs the YouTube setup below)
 
-For songs similar to ones in your playlists (from Last.fm), TrackDigger finds each on YouTube
-and adds it to a **private** playlist called `<your playlist>_recommendations`, created in your
-YouTube account if it doesn't exist. You listen there. The ones you like: move them into the
-real playlist on YouTube and press Sync, and they download like any song from that playlist.
-Songs you never move are simply left there.
+For songs by artists similar to the ones in your playlists, TrackDigger finds each song on
+YouTube and adds it to a **private** playlist called `<your playlist>_recommendations`, created
+in your YouTube account if it doesn't exist. You listen there. The ones you like: move them
+into the real playlist on YouTube and press Sync, and they download like any song from that
+playlist. Songs you never move are simply left there.
+
+"Similar artists" come from Deezer's related-artists list, which needs no key. (Last.fm used to
+be the free option, but it now charges for API keys. If you have one, you can enter it under
+Settings and it is used instead.)
 
 Each run adds at most 20 songs. YouTube's daily limit for this is about 190 additions.
 
-## Setup
-
-### Last.fm key (2 minutes)
-
-1. Go to <https://www.last.fm/api/account/create> and sign in.
-2. Give it any name, such as "TrackDigger, personal use".
-3. Copy the **API key** into **Settings → Recommendations → Last.fm API key**.
-
-### YouTube sign-in (about 15 minutes, once)
+## Setup: YouTube sign-in (about 15 minutes, once)
 
 Use the Google account that **owns your playlists**.
 
@@ -55,18 +51,24 @@ Use the Google account that **owns your playlists**.
 3. **APIs & Services → OAuth consent screen** (it may be called **Google Auth Platform**):
    choose **External**, name the app TrackDigger, and add your email. Under **Test users**, add
    the Gmail account that owns the playlists.
-4. **Clients (or Credentials) → Create client → Desktop app**. Copy the **Client ID** and the
-   **Client secret**.
-5. In TrackDigger: **Settings → Recommendations**, paste both and **Save**.
+4. **Clients (or Credentials) → Create client → Desktop app**. Press **Download JSON**.
+5. Save that file as **`.credentials`** (a file named exactly that, no `.json`):
+   - in the folder where you run `trackdigger` (for example your clone of the repo, if you
+     start it from there), **or**
+   - in TrackDigger's settings folder: `~/Library/Application Support/trackdigger/` on macOS,
+     `%APPDATA%\trackdigger\` on Windows, **or**
+   - anywhere, with the environment variable `TRACKDIGGER_CREDENTIALS` pointing at it.
+
+   The Recommendations page tells you which file it found. `.credentials` is in `.gitignore`,
+   so it can't be committed by accident. Never share it or put it in a public repo.
 6. Open **Recommendations** and press **Connect YouTube**. Choose the account that owns the
    playlists. Google shows "Google hasn't verified this app": that is normal for a personal
    app. Press **Advanced → Go to TrackDigger** and allow managing your YouTube playlists.
 
 TrackDigger asks for one permission, managing your YouTube playlists, and uses it only to
 create and fill the `_recommendations` playlists. The sign-in is stored in the settings folder
-(`~/Library/Application Support/trackdigger` on macOS) and never in your library or the repo.
-You can revoke it any time at <https://myaccount.google.com/permissions>, or press
-**Disconnect**.
+and never in your library or the repo. You can revoke it any time at
+<https://myaccount.google.com/permissions>, or press **Disconnect**.
 
 ### The 7-day catch
 
@@ -80,7 +82,7 @@ personal app with only you as user that doesn't need Google's review, though Goo
 
 | What you see | What to do |
 | --- | --- |
-| "Connect YouTube" is missing | Put the client ID and secret in Settings first. |
+| "No Google credentials found" | Save the downloaded JSON as `.credentials` (step 5). |
 | Google says "access blocked" or "app not verified" | Add your Gmail as a **test user** (step 3), or press Advanced → Go to TrackDigger. |
 | "YouTube's daily limit is used up" | Wait until tomorrow (it resets at midnight Pacific). |
 | "No matching video on YouTube" | Nothing suitable was found, so nothing was downloaded. It stays in a "not found" count. |

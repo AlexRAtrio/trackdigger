@@ -91,3 +91,31 @@ def similar_tracks(http: Http, key: str, artist: str, title: str, limit: int = 8
         if name and who:
             out.append({"artist": who, "title": name, "match": float(t.get("match") or 0)})
     return out
+
+
+def related_artist_songs(
+    http: Http, artist: str, artists: int = 3, per_artist: int = 2
+) -> list[dict]:
+    """Popular songs by artists Deezer lists as related to this one (no key needed).
+
+    Returns [{"artist", "title", "match"}]; "match" falls from 0.9 for the closest artist.
+    """
+    found = http.get_json(f"{DEEZER_API}/search/artist", {"q": artist, "limit": 5})
+    me = next(
+        (a for a in (found or {}).get("data", []) if same_artist(a.get("name", ""), artist)), None
+    )
+    if not me:
+        return []
+    related = http.get_json(f"{DEEZER_API}/artist/{me['id']}/related", {"limit": artists})
+    out = []
+    for rank, other in enumerate(((related or {}).get("data") or [])[:artists]):
+        top = http.get_json(f"{DEEZER_API}/artist/{other['id']}/top", {"limit": per_artist})
+        for t in (top or {}).get("data", [])[:per_artist]:
+            out.append(
+                {
+                    "artist": other.get("name", ""),
+                    "title": t.get("title_short") or t.get("title", ""),
+                    "match": round(0.9 - 0.1 * rank, 2),
+                }
+            )
+    return out

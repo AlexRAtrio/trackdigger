@@ -31,6 +31,35 @@ SCOPE = "https://www.googleapis.com/auth/youtube"
 LOGIN_TIMEOUT = 300  # seconds to finish signing in
 
 
+def credential_paths() -> list[Path]:
+    """Where TrackDigger looks for the Google OAuth client JSON (first one found wins)."""
+    paths = []
+    if os.environ.get("TRACKDIGGER_CREDENTIALS"):
+        paths.append(Path(os.environ["TRACKDIGGER_CREDENTIALS"]).expanduser())
+    paths.append(Path.cwd() / ".credentials")
+    paths.append(Path(user_config_dir(APP_NAME, appauthor=False)) / ".credentials")
+    return paths
+
+
+def client_credentials(settings: Settings, paths: list[Path] | None = None) -> tuple[str, str, str]:
+    """(client id, client secret, where it came from). Empty strings if not set up.
+
+    Read from the JSON file Google lets you download for a Desktop app client, saved as
+    ``.credentials`` (see :func:`credential_paths`), or from the fields in Settings.
+    """
+    for path in paths or credential_paths():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        data = data.get("installed") or data.get("web") or data
+        if isinstance(data, dict) and data.get("client_id") and data.get("client_secret"):
+            return data["client_id"], data["client_secret"], str(path)
+    if settings.google_client_id and settings.google_client_secret:
+        return settings.google_client_id, settings.google_client_secret, "Settings"
+    return "", "", ""
+
+
 class AuthError(Exception):
     """Sign-in is missing or no longer valid: the user needs to connect YouTube again."""
 
@@ -60,7 +89,7 @@ class YouTubeAuth:
 
     @property
     def configured(self) -> bool:
-        return bool(self.settings.google_client_id and self.settings.google_client_secret)
+        return bool(client_credentials(self.settings)[0])
 
     def _load(self) -> dict:
         try:
@@ -88,13 +117,9 @@ class YouTubeAuth:
 
     def _post_token(self, data: dict) -> dict:
         client = httpx.Client(timeout=20, transport=self.transport)
+        client_id, client_secret, _ = client_credentials(self.settings)
         r = client.post(
-            TOKEN_URL,
-            data={
-                **data,
-                "client_id": self.settings.google_client_id,
-                "client_secret": self.settings.google_client_secret,
-            },
+            TOKEN_URL, data={**data, "client_id": client_id, "client_secret": client_secret}
         )
         body = r.json() if r.content else {}
         if r.status_code != 200:
@@ -132,7 +157,10 @@ class YouTubeAuth:
     def start_login(self, return_url: str) -> str:
         """Start listening for Google's redirect and return the page to send the browser to."""
         if not self.configured:
-            raise AuthError("Add the Google client ID and secret in Settings first.")
+            raise AuthError(
+                "No Google credentials found. Save the JSON from Google Cloud as .credentials "
+                "(see docs/recommendations.md)."
+            )
         verifier = _b64(secrets.token_bytes(48))
         state = secrets.token_urlsafe(16)
         auth = self

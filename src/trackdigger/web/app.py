@@ -27,7 +27,7 @@ from ..phonesync import (
     install_hint,
 )
 from ..pipeline import Engine, Job
-from ..ytauth import AuthError
+from ..ytauth import AuthError, client_credentials, credential_paths
 
 HERE = Path(__file__).parent
 BROWSERS = ["", "chrome", "firefox", "safari", "edge", "brave", "chromium", "opera", "vivaldi"]
@@ -311,8 +311,9 @@ def create_app(
             ],
             "approved": [r for r in statuses if r["status"] == "approved"],
             "rec_counts": counts,
-            "has_lastfm": bool(e.settings.lastfm_key),
             "yt_configured": e.auth.configured,
+            "yt_credentials": client_credentials(e.settings)[2],
+            "yt_credential_paths": [str(p) for p in credential_paths()],
             "yt_connected": e.auth.connected,
             "yt_error": e.auth.login_error,
             "yt_logging_in": e.auth.logging_in,
@@ -425,8 +426,6 @@ def create_app(
         suggest_silence: bool = Form(False),
         suggest_sponsorblock: bool = Form(False),
         lastfm_key: str = Form(""),
-        google_client_id: str = Form(""),
-        google_client_secret: str = Form(""),
     ):
         e = eng()
         if e.job.running:
@@ -441,8 +440,6 @@ def create_app(
         s.suggest_silence = suggest_silence
         s.suggest_sponsorblock = suggest_sponsorblock
         s.lastfm_key = lastfm_key.strip()
-        s.google_client_id = google_client_id.strip()
-        s.google_client_secret = google_client_secret.strip()
         save_settings(s)
         if library_changed:
             e.state.close()
