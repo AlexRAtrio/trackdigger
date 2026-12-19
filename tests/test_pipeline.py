@@ -301,3 +301,20 @@ def test_old_single_suffix_counts_as_single(engine, settings):
     )
     t = engine.approve("vid00000001")
     assert Path(t.output_path) == engine.library / "Calcutta" / "Singles" / "Oroscopo.mp3"
+
+
+def test_a_filed_song_can_be_edited_and_re_written_or_sent_to_review(engine, backend, settings):
+    settings.min_album_songs = 1
+    engine.add_playlist(URL)
+    engine.run()
+    t = engine.state.get("vid00000001")
+    old = Path(t.output_path)
+    assert t.status == "written" and old.exists()
+
+    engine.update("vid00000001", fields={"title": "Plastic Love (Fixed)"})
+    t = engine.approve("vid00000001")
+    new = Path(t.output_path)
+    assert t.status == "written" and "Fixed" in new.name and new.exists() and not old.exists()
+
+    t = engine.send_to_review("vid00000001")
+    assert t.status == "review" and new.exists()  # the file stays until you approve again

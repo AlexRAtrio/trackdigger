@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block title %}{{ t.title or t.yt_title }} · TrackDigger{% endblock %}
 {% block content %}
-<p><a href="/review">← Review</a></p>
+<p>{% if t.status == "written" %}<a href="/library">← Library</a>{% else %}<a href="/review">← Review</a>{% endif %}</p>
 <h1>{{ t.yt_title }}</h1>
 <p class="muted">
-  <a href="{{ t.url }}" target="_blank" rel="noopener">YouTube</a> · {{ t.yt_channel or "" }} · {{ t.duration|mmss }} ·
+  {% if t.origin == "import" %}Imported from <code>{{ t.source_path }}</code>{% else %}<a href="{{ t.url }}" target="_blank" rel="noopener">YouTube</a> · {{ t.yt_channel or "" }}{% endif %} · {{ t.duration|mmss }} ·
   status <b>{{ t.status }}</b>
   {% if t.confidence is not none %} · match {{ (t.confidence * 100)|int }}% from {{ t.match_source or "?" }}{% endif %}
 </p>
@@ -63,6 +63,7 @@
     <button name="action" value="save">Save</button>
     <button name="action" value="research" title="Search the metadata services again using the artist and title above">Search again with these</button>
     <span class="grow"></span>
+    {% if t.status == "written" %}<button name="action" value="review" formnovalidate title="Put it back in the Review list. The file stays in the library until you approve it again.">Send to review</button>{% endif %}
     <button name="action" value="skip" class="danger" formnovalidate>Skip this song</button>
   </p>
 

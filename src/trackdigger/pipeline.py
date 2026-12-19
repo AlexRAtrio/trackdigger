@@ -737,6 +737,13 @@ class Engine:
         track.status = "approved"
         return self.write(track)
 
+    def send_to_review(self, video_id: str) -> Track:
+        """Put a filed song back in the Review list. Its file stays where it is until you
+        approve it again, which re-writes it."""
+        track = self.state.get(video_id)
+        track.status = "review"
+        return self.state.save(track)
+
     def unskip(self, video_id: str) -> Track:
         track = self.state.get(video_id)
         track.status = "new" if not track.source_path else "review"

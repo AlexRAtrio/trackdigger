@@ -140,3 +140,19 @@ def test_import_run_takes_your_choices(client, engine, tmp_path):
         p.parts[0] == "Nobuo"
         for p in (q.relative_to(engine.library) for q in engine.library.rglob("*.mp3"))
     )
+
+
+def test_library_rows_have_an_edit_link_and_a_filed_song_can_go_to_review(client, engine, backend):
+    engine.add_playlist(URL)
+    engine.run()
+    vid = engine.state.tracks(status="written")[0].video_id
+    assert (
+        f'href="/track/{vid}"' in client.get("/library").text
+        and ">Edit<" in client.get("/library").text
+    )
+    page = client.get(f"/track/{vid}").text
+    assert "← Library" in page and "Send to review" in page
+    r = client.post(
+        f"/track/{vid}", data={"action": "review", "cuts": "[]"}, follow_redirects=False
+    )
+    assert r.status_code == 303 and engine.state.get(vid).status == "review"

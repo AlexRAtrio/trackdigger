@@ -233,6 +233,7 @@ def create_app(
         form = await request.form()
         action = form.get("action", "save")
         e = eng()
+        came_from_library = e.state.get(video_id).status == "written"
         fields = {
             k: form.get(k)
             for k in ("artist", "title", "album", "album_artist", "year", "track_no", "cover_url")
@@ -247,6 +248,10 @@ def create_app(
         elif action == "dismiss":
             e.update(video_id, cuts=cuts)
             e.dismiss_suggestions(video_id)
+        elif action == "review":
+            e.update(video_id, fields=fields, cuts=cuts)
+            e.send_to_review(video_id)
+            return RedirectResponse("/review", status_code=303)
         elif action == "skip":
             e.skip(video_id)
             return RedirectResponse("/review", status_code=303)
@@ -256,6 +261,8 @@ def create_app(
                 e.dismiss_suggestions(video_id)  # seen and decided on
                 t = e.approve(video_id)
                 if t.status == "written":
+                    if came_from_library:
+                        return RedirectResponse("/library", status_code=303)
                     return RedirectResponse(_next_review(e, video_id), status_code=303)
         return RedirectResponse(f"/track/{video_id}", status_code=303)
 
