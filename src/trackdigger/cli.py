@@ -1,0 +1,143 @@
+"""Command line entry point. `trackdigger` alone opens the web UI."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import shutil
+import sys
+
+from . import __version__
+from .config import Settings, config_path, load_settings, save_settings
+
+
+def _engine(settings: Settings):
+    from .pipeline import Engine
+
+    return Engine(settings)
+
+
+def cmd_ui(args, settings: Settings) -> int:
+    from .web.app import serve
+
+    serve(settings, host=args.host, port=args.port, open_browser=not args.no_browser)
+    return 0
+
+
+def cmd_add(args, settings: Settings) -> int:
+    engine = _engine(settings)
+    for url in args.urls:
+        pid = engine.add_playlist(url)
+        print(f"Added playlist #{pid}: {url}")
+    return 0
+
+
+def cmd_sync(args, settings: Settings) -> int:
+    engine = _engine(settings)
+    engine.run(args.playlist or None, on_line=print)
+    review = engine.state.counts()["review"]
+    if review:
+        print(f"\n{review} song(s) need a quick review: run `trackdigger` to open the UI.")
+    return 0
+
+
+def cmd_status(args, settings: Settings) -> int:
+    engine = _engine(settings)
+    print(f"Library: {settings.library}")
+    for p in engine.state.playlists():
+        print(f"  #{p.id} {p.title or p.url}  (last run: {p.last_run_at or 'never'})")
+    for status, n in engine.state.counts().items():
+        if n:
+            print(f"  {status}: {n}")
+    return 0
+
+
+def cmd_config(args, settings: Settings) -> int:
+    changed = False
+    for key in ("library_dir", "cookies_browser", "cookies_profile", "auto_approve"):
+        value = getattr(args, key)
+        if value is not None:
+            setattr(settings, key, value)
+            changed = True
+    if changed:
+        save_settings(settings)
+    print(f"Settings file: {config_path()}")
+    for key, value in vars(settings).items():
+        print(f"  {key} = {value!r}")
+    return 0
+
+
+def cmd_doctor(args, settings: Settings) -> int:
+    import yt_dlp
+
+    ok = True
+    print(f"trackdigger {__version__}")
+    print(f"yt-dlp {yt_dlp.version.__version__}")
+    for tool, hint in (
+        ("ffmpeg", "macOS: brew install ffmpeg | Windows: winget install ffmpeg"),
+        (
+            "deno",
+            "needed by yt-dlp for YouTube. macOS: brew install deno | "
+            "Windows: winget install DenoLand.Deno",
+        ),
+    ):
+        path = shutil.which(tool)
+        print(f"{tool}: {path or 'MISSING  -> ' + hint}")
+        ok &= bool(path)
+    print(f"library: {settings.library}")
+    print(f"cookies: {settings.cookies_spec() or 'none (public and unlisted playlists only)'}")
+    return 0 if ok else 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="trackdigger",
+        description="Build an offline music library from playlists. No command opens the UI.",
+    )
+    p.add_argument("--version", action="version", version=f"trackdigger {__version__}")
+    p.add_argument("-v", "--verbose", action="store_true")
+    sub = p.add_subparsers(dest="command")
+
+    ui = sub.add_parser("ui", help="open the web UI (default)")
+    ui.add_argument("--host", default="127.0.0.1")
+    ui.add_argument("--port", type=int, default=8765)
+    ui.add_argument("--no-browser", action="store_true")
+    ui.set_defaults(func=cmd_ui)
+
+    add = sub.add_parser("add", help="add playlist URLs to sync")
+    add.add_argument("urls", nargs="+")
+    add.set_defaults(func=cmd_add)
+
+    sync = sub.add_parser("sync", help="download and file new songs from your playlists")
+    sync.add_argument("--playlist", type=int, action="append", help="playlist id (repeatable)")
+    sync.set_defaults(func=cmd_sync)
+
+    st = sub.add_parser("status", help="show playlists and track counts")
+    st.set_defaults(func=cmd_status)
+
+    cfg = sub.add_parser("config", help="show or change settings")
+    cfg.add_argument("--library", dest="library_dir")
+    cfg.add_argument("--cookies-browser", help='e.g. chrome, firefox, safari, edge ("" for none)')
+    cfg.add_argument("--cookies-profile", help="browser profile name for a second account")
+    cfg.add_argument("--auto-approve", type=float, help="confidence needed to skip review (0-1)")
+    cfg.set_defaults(func=cmd_config)
+
+    doc = sub.add_parser("doctor", help="check that ffmpeg, Deno and yt-dlp are installed")
+    doc.set_defaults(func=cmd_doctor)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.WARNING,
+        format="%(levelname)s %(name)s: %(message)s",
+    )
+    if not args.command:
+        args = parser.parse_args(["ui", *(argv or sys.argv[1:])])
+    return args.func(args, load_settings())
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

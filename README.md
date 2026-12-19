@@ -1,0 +1,138 @@
+<p align="center">
+  <img src="assets/logo-512.jpg" alt="TrackDigger: dig for sounds" width="320">
+</p>
+
+# TrackDigger
+
+**A platform-agnostic offline music library.** TrackDigger turns your playlists into plain MP3
+files, tagged and filed as `Artist/Album (Year)/NN - Title.mp3` with album covers. Any music
+player on any device can play them without an internet connection: on a long flight, on a
+hike, or wherever streaming doesn't reach.
+
+- **Playlists in, tidy library out.** Paste a playlist link. TrackDigger downloads each song's
+  audio, works out the real artist, title, album, year and track number, embeds the cover and
+  files it.
+- **Run it again any time.** Each run only handles songs it hasn't seen before. Add one song to a
+  playlist today, and tomorrow's run fetches just that one.
+- **Trim what isn't music.** A waveform editor lets you cut applause, spoken intros or video
+  outros. Silence at the edges and non-music segments reported to
+  [SponsorBlock](https://sponsor.ajay.app/) are pre-marked for you.
+- **Free metadata, no keys.** [MusicBrainz](https://musicbrainz.org) and the
+  [Cover Art Archive](https://coverartarchive.org) first, then Deezer and the iTunes Search API as
+  fallbacks. Unsure matches wait for a quick review instead of being written wrong.
+- **Yours, locally.** A small web UI that runs on your own computer (macOS, Windows, Linux). There's
+  no server, no account and no tracking. Your library is an ordinary folder you can sync to your
+  phone with any tool, such as [Syncthing](https://syncthing.net).
+
+> **Status:** early (phase 1). Coming next: splitting long mixes into tracks, and suggestions for
+> the rest of an album or artist.
+
+## Install
+
+TrackDigger needs **Python 3.11+**, **ffmpeg**, and **Deno** (which yt-dlp needs for YouTube).
+
+| | macOS | Windows |
+| --- | --- | --- |
+| ffmpeg | `brew install ffmpeg` | `winget install ffmpeg` |
+| Deno | `brew install deno` | `winget install DenoLand.Deno` |
+| TrackDigger | `pipx install trackdigger` or `uv tool install trackdigger` | same |
+
+Until the first release, install from the repository:
+
+```sh
+uv tool install git+https://github.com/AlexRAtrio/trackdigger
+trackdigger doctor   # checks that ffmpeg, Deno and yt-dlp are ready
+```
+
+## Use
+
+```sh
+trackdigger          # opens the UI at http://127.0.0.1:8765
+```
+
+1. In **Settings**, choose your library folder.
+2. In **Playlists**, paste a playlist link and press **Sync all**.
+3. Confident matches go straight into the library. The rest show up under **Review**, where you can
+   pick another match, edit tags, trim the audio and write the file.
+
+Everything works from the command line too:
+
+```sh
+trackdigger add "https://www.youtube.com/playlist?list=..."
+trackdigger sync
+trackdigger status
+```
+
+### Private playlists
+
+Public and unlisted playlists work with just the link. For a **private** playlist, TrackDigger
+asks yt-dlp to use the cookies of a browser where you're signed in to the account that owns it:
+
+```sh
+trackdigger config --cookies-browser chrome --cookies-profile "Profile 1"
+```
+
+Or pick the browser in **Settings**. Use a browser profile per Google account if you have more
+than one. TrackDigger never stores passwords or cookies. They're read from the browser at run
+time.
+
+An API key can't open private playlists, so you don't need one.
+
+### Getting the music onto your phone
+
+TrackDigger writes a normal folder, so any sync tool works. For a wireless, cloud-free setup:
+
+1. Install [Syncthing](https://syncthing.net/downloads/) on your computer and a Syncthing app on
+   your phone (on Android: Syncthing-Fork or BasicSync).
+2. Share the TrackDigger library folder with the phone, as "receive only" on the phone.
+3. Open the folder in any offline player. Tags and covers are standard ID3v2.3, so Android and iOS
+   players show them.
+
+## How the library is laid out
+
+```
+TrackDigger/
+  Mariya Takeuchi/
+    Variety (1984)/
+      cover.jpg
+      01 - Plastic Love.mp3
+  Some Artist/
+    Singles/
+      A Song Without An Album.mp3
+  .trackdigger/        state, audio cache and metadata cache (safe to exclude from sync)
+```
+
+Every MP3 carries its cover, artist, album artist, album, title, year and track number, plus the
+source video id. That's how reruns recognise songs that are already in the library.
+
+## Please use it responsibly
+
+TrackDigger organises audio for **offline personal use**. It contains no download or
+decryption code of its own: it calls [yt-dlp](https://github.com/yt-dlp/yt-dlp), which you install
+separately.
+
+- Only download content you have the right to copy. Laws differ by country.
+  Downloading from YouTube is against
+  [YouTube's Terms of Service](https://www.youtube.com/terms) unless YouTube offers a download
+  option, and using your account's cookies could put that account at risk.
+- Don't redistribute the music or covers it saves.
+- This project ships no copyrighted audio or artwork. The tests use generated tones.
+
+## Credits
+
+Metadata: [MusicBrainz](https://musicbrainz.org) (CC0), [Cover Art Archive](https://coverartarchive.org),
+[Deezer API](https://developers.deezer.com), [iTunes Search API](https://performance-partners.apple.com/search-api).
+Non-music segments: [SponsorBlock](https://sponsor.ajay.app) (CC BY-NC-SA). Built on
+[yt-dlp](https://github.com/yt-dlp/yt-dlp), [ffmpeg](https://ffmpeg.org),
+[mutagen](https://github.com/quodlibet/mutagen), [FastAPI](https://fastapi.tiangolo.com),
+[htmx](https://htmx.org) and [wavesurfer.js](https://wavesurfer.xyz).
+
+## Develop
+
+```sh
+uv venv && uv pip install -e ".[dev]"
+.venv/bin/pytest
+.venv/bin/ruff check .
+```
+
+MIT licensed. See [LICENSE](LICENSE).

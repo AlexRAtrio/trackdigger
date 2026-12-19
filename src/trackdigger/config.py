@@ -1,0 +1,62 @@
+"""User settings, stored as JSON in the platform's config folder (never in the library or repo)."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+from platformdirs import user_config_dir, user_music_dir
+
+APP_NAME = "trackdigger"
+
+
+def config_path() -> Path:
+    return Path(user_config_dir(APP_NAME, appauthor=False)) / "config.json"
+
+
+def default_library() -> Path:
+    return Path(user_music_dir()) / "TrackDigger"
+
+
+@dataclass
+class Settings:
+    library_dir: str = field(default_factory=lambda: str(default_library()))
+    # Browser to read YouTube cookies from, for private playlists: "chrome", "firefox", "safari".
+    # Empty means no cookies (public and unlisted playlists only).
+    cookies_browser: str = ""
+    # Optional browser profile name, so two Google accounts can live in two profiles.
+    cookies_profile: str = ""
+    # Matches at or above this confidence are written without review.
+    auto_approve: float = 0.85
+    # LAME VBR quality: 0 is best (~245 kbps), 2 is ~190 kbps.
+    mp3_quality: int = 0
+    premark_silence: bool = True
+    premark_sponsorblock: bool = True
+
+    @property
+    def library(self) -> Path:
+        return Path(self.library_dir).expanduser()
+
+    def cookies_spec(self) -> str | None:
+        if not self.cookies_browser:
+            return None
+        if self.cookies_profile:
+            return f"{self.cookies_browser}:{self.cookies_profile}"
+        return self.cookies_browser
+
+
+def load_settings(path: Path | None = None) -> Settings:
+    path = path or config_path()
+    if not path.exists():
+        return Settings()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    known = {f.name for f in fields(Settings)}
+    return Settings(**{k: v for k, v in data.items() if k in known})
+
+
+def save_settings(settings: Settings, path: Path | None = None) -> Path:
+    path = path or config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(asdict(settings), indent=2), encoding="utf-8")
+    return path

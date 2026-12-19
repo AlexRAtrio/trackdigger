@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets: never commit keys, tokens or cookies
+.env
+.env.*
+cookies.txt
+*.cookies
+client_secret*.json
+token*.json
+
+# Local libraries and audio
+.trackdigger/
+*.mp3
+*.m4a
+*.opus
+*.webm
+
+# OS
+.DS_Store
+Thumbs.db
