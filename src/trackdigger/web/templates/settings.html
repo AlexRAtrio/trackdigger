@@ -28,6 +28,7 @@
       <input name="auto_approve" type="number" min="0" max="1" step="0.05" value="{{ settings.auto_approve }}">
     </div>
   </div>
+  {% if settings.show_recommendations %}
   <h2>Recommendations</h2>
   <div class="fields">
     <div>
@@ -36,6 +37,7 @@
     </div>
   </div>
   <p class="muted">YouTube sign-in uses the Google credentials file saved as <code>.credentials</code>. See the <a href="/recommendations">Recommendations</a> page and <code>docs/recommendations.md</code>.</p>
+  {% endif %}
   <p class="muted">TrackDigger never cuts anything by itself. It can suggest trims for you to accept or ignore under Review:</p>
   <p><label style="display:inline"><input type="checkbox" name="suggest_silence" value="true" {{ 'checked' if settings.suggest_silence }}> Suggest cutting long silences (3 s or more) at the start or end</label></p>
   <p><label style="display:inline"><input type="checkbox" name="suggest_sponsorblock" value="true" {{ 'checked' if settings.suggest_sponsorblock }}> Suggest cutting non-music parts reported to SponsorBlock (applause, talking, intros)</label></p>

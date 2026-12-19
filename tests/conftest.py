@@ -202,7 +202,9 @@ def http(tmp_path) -> Http:
 
 @pytest.fixture
 def settings(tmp_path) -> Settings:
-    return Settings(library_dir=str(tmp_path / "Music"), suggest_sponsorblock=True)
+    return Settings(
+        library_dir=str(tmp_path / "Music"), suggest_sponsorblock=True, show_recommendations=True
+    )
 
 
 @pytest.fixture

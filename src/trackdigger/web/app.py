@@ -44,6 +44,14 @@ def create_app(
     templates.env.filters["clean"] = _clean
     holder = {"engine": engine or Engine(settings), "syncthing": syncthing}
 
+    @app.middleware("http")
+    async def hide_parked_features(request: Request, call_next):
+        if not holder["engine"].settings.show_recommendations and request.url.path.startswith(
+            "/recommendations"
+        ):
+            return RedirectResponse("/", status_code=303)
+        return await call_next(request)
+
     def eng() -> Engine:
         return holder["engine"]
 
@@ -580,7 +588,7 @@ def create_app(
         min_album_songs: int = Form(2),
         suggest_silence: bool = Form(False),
         suggest_sponsorblock: bool = Form(False),
-        lastfm_key: str = Form(""),
+        lastfm_key: str | None = Form(None),
     ):
         e = eng()
         if e.job.running:
@@ -594,7 +602,8 @@ def create_app(
         s.min_album_songs = max(1, min_album_songs)
         s.suggest_silence = suggest_silence
         s.suggest_sponsorblock = suggest_sponsorblock
-        s.lastfm_key = lastfm_key.strip()
+        if lastfm_key is not None:  # the field is hidden while Recommendations are parked
+            s.lastfm_key = lastfm_key.strip()
         save_settings(s)
         if library_changed:
             e.state.close()

@@ -192,3 +192,13 @@ def test_recommendations_page_reloads_itself_while_signing_in(client, engine):
     assert "location.reload()" in client.get("/recommendations").text
     engine.auth.logging_in = False
     assert "location.reload()" not in client.get("/recommendations").text
+
+
+def test_recommendations_are_hidden_until_switched_on(settings, engine):
+    settings.show_recommendations = False
+    client = TestClient(create_app(settings, engine=engine))
+    assert "/recommendations" not in client.get("/library").text
+    r = client.get("/recommendations", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    settings.show_recommendations = True
+    assert 'href="/recommendations"' in client.get("/library").text

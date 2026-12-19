@@ -38,6 +38,8 @@ class Settings:
     # Suggest (never apply) trims for long silences and SponsorBlock's non-music parts.
     suggest_silence: bool = True
     suggest_sponsorblock: bool = True
+    # Recommendations are parked until after the Android app: hidden unless this is true.
+    show_recommendations: bool = False
     # Recommendations. The keys live only in this settings file, never in the library or repo.
     lastfm_key: str = ""
     google_client_id: str = ""
