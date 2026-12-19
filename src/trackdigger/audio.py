@@ -1,0 +1,156 @@
+"""ffmpeg helpers: silence detection, cuts, and MP3 rendering."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+Cuts = list[list[float]]
+
+
+class FfmpegMissing(RuntimeError):
+    pass
+
+
+def ffmpeg() -> str:
+    exe = shutil.which("ffmpeg")
+    if not exe:
+        raise FfmpegMissing(
+            "ffmpeg was not found. Install it (macOS: `brew install ffmpeg`, "
+            "Windows: `winget install ffmpeg`) and make sure it is on PATH."
+        )
+    return exe
+
+
+def _run(args: list[str], **kw) -> subprocess.CompletedProcess:
+    return subprocess.run(args, capture_output=True, text=True, **kw)
+
+
+def duration(path: Path) -> float:
+    """Duration in seconds, read by decoding the header with ffmpeg (no ffprobe needed)."""
+    out = _run([ffmpeg(), "-hide_banner", "-i", str(path)]).stderr
+    m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", out)
+    if not m:
+        raise RuntimeError(f"Could not read the duration of {path.name}")
+    h, mnt, s = m.groups()
+    return int(h) * 3600 + int(mnt) * 60 + float(s)
+
+
+def detect_silence(path: Path, noise_db: int = -45, min_len: float = 0.8) -> Cuts:
+    """All silent stretches longer than min_len seconds."""
+    out = _run(
+        [
+            ffmpeg(),
+            "-hide_banner",
+            "-nostats",
+            "-i",
+            str(path),
+            "-vn",
+            "-af",
+            f"silencedetect=noise={noise_db}dB:d={min_len}",
+            "-f",
+            "null",
+            "-",
+        ]
+    ).stderr
+    starts = [float(x) for x in re.findall(r"silence_start:\s*(-?[\d.]+)", out)]
+    ends = [float(x) for x in re.findall(r"silence_end:\s*([\d.]+)", out)]
+    segments: Cuts = []
+    for i, start in enumerate(starts):
+        end = ends[i] if i < len(ends) else None
+        segments.append([max(0.0, start), end if end is not None else -1.0])
+    return segments
+
+
+def edge_silence(segments: Cuts, total: float, slack: float = 0.25) -> Cuts:
+    """Keep only silence at the very start or end of the track (the parts worth pre-marking)."""
+    edges: Cuts = []
+    for start, end in segments:
+        if end < 0:
+            end = total
+        if start <= slack or end >= total - slack:
+            edges.append([round(start, 2), round(min(end, total), 2)])
+    return edges
+
+
+def merge_cuts(cuts: Cuts, total: float | None = None, min_len: float = 0.05) -> Cuts:
+    """Clip, sort and merge overlapping cut ranges."""
+    clean: Cuts = []
+    for a, b in sorted((min(a, b), max(a, b)) for a, b in cuts):
+        a = max(0.0, a)
+        if total is not None:
+            b = min(b, total)
+        if b - a < min_len:
+            continue
+        if clean and a <= clean[-1][1]:
+            clean[-1][1] = max(clean[-1][1], b)
+        else:
+            clean.append([round(a, 3), round(b, 3)])
+    return clean
+
+
+def cut_filter(cuts: Cuts) -> str | None:
+    """An ffmpeg audio filter that drops the given ranges, or None if there is nothing to cut."""
+    if not cuts:
+        return None
+    drop = "+".join(f"between(t\\,{a}\\,{b})" for a, b in cuts)
+    return f"aselect='not({drop})',asetpts=N/SR/TB"
+
+
+def render_mp3(src: Path, dest: Path, cuts: Cuts | None = None, quality: int = 0) -> Path:
+    """Encode src to an MP3 at dest, removing the cut ranges. Writes atomically."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.stem + ".part.mp3")
+    args = [
+        ffmpeg(),
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-i",
+        str(src),
+        "-vn",
+        "-map_metadata",
+        "-1",
+    ]
+    flt = cut_filter(merge_cuts(cuts or []))
+    if flt:
+        args += ["-af", flt]
+    args += ["-codec:a", "libmp3lame", "-q:a", str(quality), str(tmp)]
+    proc = _run(args)
+    if proc.returncode != 0:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError(f"ffmpeg failed on {src.name}: {proc.stderr.strip()[-500:]}")
+    os.replace(tmp, dest)
+    return dest
+
+
+def to_jpeg(data: bytes) -> bytes:
+    """Convert any image ffmpeg can read (webp thumbnails, png) to JPEG."""
+    if data[:3] == b"\xff\xd8\xff":
+        return data
+    proc = subprocess.run(
+        [
+            ffmpeg(),
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            "pipe:0",
+            "-f",
+            "image2",
+            "-vcodec",
+            "mjpeg",
+            "-q:v",
+            "3",
+            "pipe:1",
+        ],
+        input=data,
+        capture_output=True,
+    )
+    if proc.returncode != 0 or not proc.stdout:
+        raise RuntimeError("Could not convert the cover image to JPEG")
+    return proc.stdout
