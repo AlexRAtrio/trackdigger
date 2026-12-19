@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Import · TrackDigger{% endblock %}
+{% block content %}
+<h1>Import</h1>
+<p class="muted">Copy songs you already have into the library, filed like everything else. Your folder is only read, never changed. Songs that are the same recording are skipped, and songs it can't name with confidence wait in Review. WMA and M4A files become MP3. Step by step: <code>docs/import.md</code>.</p>
+{% if error %}<p class="notice">{{ error }}</p>{% endif %}
+<form method="post" action="/import/preview" class="row">
+  <input type="text" name="folder" value="{{ folder }}" placeholder="/Users/you/Music/old music" class="grow" required>
+  <button>Preview</button>
+</form>
+{% if preview %}
+  {% set k = preview.kinds %}
+  <h2>{{ preview.total }} files found</h2>
+  <ul>
+    <li><b>{{ k.artist|length }}</b> go under {{ preview.artists }} artists</li>
+    <li><b>{{ k.mix|length }}</b> go to Mixes (no clear artist)</li>
+    <li><b>{{ k.review|length }}</b> need a look in Review</li>
+    <li><b>{{ k.duplicate|length }}</b> skipped as duplicates</li>
+    <li><b>{{ preview.convert }}</b> converted to MP3</li>
+  </ul>
+  {% for name, label in [("review", "Will wait for review"), ("duplicate", "Skipped as duplicates"), ("mix", "Mixes"), ("artist", "Filed by artist")] %}
+    {% if k[name] %}
+    <details {% if name == "review" %}open{% endif %}>
+      <summary>{{ label }} ({{ k[name]|length }})</summary>
+      <table>
+        {% for e in k[name][:40] %}
+        <tr><td>{{ e.rel|join("/") }}</td><td>→ {{ preview.dest(e) }}</td><td class="muted">{{ e.artist or "?" }} – {{ e.title }}</td><td class="muted">{{ e.reason }}</td></tr>
+        {% endfor %}
+      </table>
+      {% if k[name]|length > 40 %}<p class="muted">…and {{ k[name]|length - 40 }} more.</p>{% endif %}
+    </details>
+    {% endif %}
+  {% endfor %}
+  <form method="post" action="/import/run" class="row">
+    <input type="hidden" name="folder" value="{{ folder }}">
+    <button class="primary">Import {{ preview.total - k.duplicate|length }} songs</button>
+  </form>
+{% endif %}
+<div id="job-area">{% include "_job.html" %}</div>
+{% endblock %}

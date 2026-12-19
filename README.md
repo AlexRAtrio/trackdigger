@@ -34,8 +34,8 @@ hike, or wherever streaming doesn't reach.
   your approval. Songs by similar artists go to a separate `_recommendations` YouTube playlist to
   try first. Nothing downloads without your say-so, and a song is never suggested twice.
 
-> **Status:** early. Playlist to library, browsing, phone sync and recommendations work. Coming
-> next: importing an existing music folder, and splitting long mixes into tracks.
+> **Status:** early. Playlist to library, browsing, phone sync, recommendations and importing an
+> existing music folder work. Coming next: splitting long mixes into tracks.
 
 ## Install
 
@@ -161,6 +161,7 @@ Non-music segments: [SponsorBlock](https://sponsor.ajay.app) (CC BY-NC-SA). Buil
 
 - [Phone sync](docs/phone-sync.md): Syncthing step by step, and Wi-Fi versus mobile data.
 - [Recommendations](docs/recommendations.md): what they are, and the Google sign-in setup.
+- [Import](docs/import.md): copy songs you already have into the library.
 
 ## Develop
 

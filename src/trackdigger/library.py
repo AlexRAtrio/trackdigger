@@ -103,9 +103,15 @@ def track_path(
     track_no: int | None,
     album_artist: str | None = None,
     in_album_folder: bool = True,
+    mix: bool = False,
 ) -> Path:
     """Where a song goes. Songs outside an album folder go to Artist/Singles; their album tag
-    still names the album."""
+    still names the album. Songs from an imported mix go to Mixes/<mix name>/."""
+    if mix:
+        stem = safe_name(f"{artist} - {title}" if artist else title)
+        if track_no:
+            stem = f"{track_no:02d} - {stem}"
+        return library / "Mixes" / safe_name(album, "Mix") / f"{stem}.mp3"
     if not in_album_folder or not album:
         # Singles live under the song's own artist, even when the album is by someone else.
         return (
@@ -165,7 +171,8 @@ def write_tags(
     if cover_jpeg:
         tags.add(APIC(encoding=3, mime="image/jpeg", type=3, desc="Cover", data=cover_jpeg))
     tags.add(TXXX(encoding=3, desc="TRACKDIGGER_VIDEO_ID", text=video_id))
-    tags.add(WOAS(url=f"https://www.youtube.com/watch?v={video_id}"))
+    if not video_id.startswith("import:"):
+        tags.add(WOAS(url=f"https://www.youtube.com/watch?v={video_id}"))
     tags.save(path, v2_version=3)
 
 

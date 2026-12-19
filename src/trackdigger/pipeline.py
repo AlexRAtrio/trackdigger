@@ -11,13 +11,14 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 
-from . import audio, library
+from . import audio, importer, library
 from . import youtube as yt
 from .config import Settings
 from .db import State, Track, now
@@ -389,21 +390,22 @@ class Engine:
         try:
             src = Path(track.source_path or "")
             if not src.exists():
-                raise FileNotFoundError("The downloaded audio is missing; it will be re-downloaded")
+                raise FileNotFoundError(
+                    "The original file is missing"
+                    if track.origin == "import"
+                    else "The downloaded audio is missing; it will be re-downloaded"
+                )
             title = track.title or track.yt_title
             in_folder, track.album, track.year = self._placement(track)
-            dest = library.track_path(
-                self.library,
-                artist=track.artist,
-                title=title,
-                album=track.album,
-                year=track.year,
-                track_no=track.track_no,
-                album_artist=track.album_artist,
-                in_album_folder=in_folder,
-            )
+            dest = self._dest(track, in_folder, track.album, track.year)
             dest = library.unique_path(dest, track.video_id)
-            audio.render_mp3(src, dest, track.cuts, self.settings.mp3_quality)
+            if track.origin == "import" and src.suffix.lower() == ".mp3" and not track.cuts:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                part = dest.with_name(dest.stem + ".part.mp3")
+                shutil.copy2(src, part)  # an MP3 is copied as it is, never re-encoded
+                os.replace(part, dest)
+            else:
+                audio.render_mp3(src, dest, track.cuts, self.settings.mp3_quality)
             cover = self._cover(track)
             library.write_tags(
                 dest,
@@ -438,6 +440,126 @@ class Engine:
             job.say(f"  Could not write {track.yt_title}: {e}")
         return self.state.save(track)
 
+    def _dest(self, t: Track, in_folder: bool, album: str | None, year: int | None) -> Path:
+        return library.track_path(
+            self.library,
+            artist=t.artist,
+            title=t.title or t.yt_title,
+            album=album,
+            year=year,
+            track_no=t.track_no,
+            album_artist=t.album_artist,
+            in_album_folder=in_folder,
+            mix=t.release_type == "mix",
+        )
+
+    # importing songs you already have ---------------------------------------------------
+
+    def import_preview(self, folder: Path) -> list[importer.Entry]:
+        """Read a folder (never changed) and decide where each song would go."""
+        owned = [
+            (t.artist or "", t.title or t.yt_title, t.duration)
+            for t in self.state.tracks(status="written")
+        ]
+        return importer.plan(importer.scan(folder), owned)
+
+    def import_folder(self, folder: Path, job: Job | None = None) -> Job:
+        """Copy songs from an existing folder into the library. The folder itself is never
+        changed. Songs already imported are skipped, so reruns only handle new files."""
+        if not self._run_lock.acquire(blocking=False):
+            raise RuntimeError("A run is already in progress")
+        job = self.job = job or Job()
+        job.label, job.running, job.started_at = "Import", True, now()
+        try:
+            job.say(f"Reading {folder}")
+            entries = self.import_preview(folder)
+            todo = [e for e in entries if e.kind != "duplicate"]
+            skipped = len(entries) - len(todo)
+            job.total += len(todo)
+            job.say(f"{len(entries)} files, {skipped} skipped as duplicates")
+            for e in todo:
+                job.checkpoint()
+                self._import_one(e, job)
+                job.done += 1
+            self._write_approved(job)
+            if self.regroup(job):
+                job.say("Re-organised album folders.")
+            c = self.state.counts()
+            job.say(f"Done. {c['written']} in library, {c['review']} waiting for review.")
+        except Stopped:
+            job.say("Stopped.")
+        except Exception as e:  # noqa: BLE001
+            log.debug("Import failed", exc_info=True)
+            job.say(f"Import stopped: {e}")
+        finally:
+            job.running = False
+            job.finished_at = now()
+            self._run_lock.release()
+        return job
+
+    def _import_one(self, e: importer.Entry, job: Job) -> None:
+        vid = importer.content_id(e.path)
+        try:
+            known = self.state.get(vid)
+        except KeyError:
+            known = None
+        if known is not None:
+            if known.status == "failed":  # try again
+                known.status, known.error = "approved", None
+                self.state.save(known)
+            return
+        mix = e.kind == "mix"
+        track = Track(
+            video_id=vid,
+            yt_title=e.path.stem,
+            duration=e.duration,
+            source_path=str(e.path),
+            artist=e.artist,
+            title=e.title,
+            album=e.album,
+            album_artist=e.album_artist,
+            release_type="mix" if mix else None,
+            year=e.year,
+            track_no=e.track_no,
+            match_source="import",
+            confidence=e.confidence,
+            origin="import",
+            status="review" if e.kind == "review" else "approved",
+        )
+        if not mix:
+            self._import_lookup(track)
+        job.say(f"  {track.artist or '?'} - {track.title} [{e.reason}]")
+        self.state.add_track(track)
+
+    def _import_lookup(self, track: Track) -> None:
+        """Fill in what the file lacks (album, year, cover). A name or album the file already
+        has is never replaced, and only the same recording counts."""
+        if track.album and track.year:
+            return
+        try:
+            result = match(
+                self.http,
+                track.yt_title,
+                None,
+                track.duration,
+                query=ParsedTitle(track.artist or "", track.title or ""),
+            )
+        except Exception:  # noqa: BLE001 - offline: the song is still imported
+            log.debug("Lookup failed for %s", track.yt_title, exc_info=True)
+            return
+        c = result.best
+        if c is None:
+            return
+        if not track.album:
+            album, kind = library.canonical_album(c.album)
+            track.album, track.release_type = album, c.release_type or kind
+            track.album_artist = track.album_artist or c.album_artist
+            track.track_no = track.track_no or c.track_no
+            track.cover_url = c.cover_url
+        if not track.year:
+            track.year = c.year
+        track.match_source = f"import+{c.source}"
+
     # album grouping ---------------------------------------------------------------------
 
     @staticmethod
@@ -456,7 +578,7 @@ class Engine:
             tracks[extra.video_id] = extra
         groups: dict[tuple[str, str], list[Track]] = {}
         for t in tracks.values():
-            if t.album and not self._is_single(t):
+            if t.album and t.release_type != "mix" and not self._is_single(t):
                 key = library.album_key(t.album_artist or t.artist, t.album)
                 groups.setdefault(key, []).append(t)
         return groups
@@ -469,6 +591,8 @@ class Engine:
         Editions of an album share one name and the earliest year. An album gets a folder once
         min_album_songs of its songs are in the library; until then its songs sit in Singles.
         """
+        if track.release_type == "mix":
+            return True, track.album, track.year
         if not track.album or self._is_single(track):
             return False, track.album, track.year
         groups = groups if groups is not None else self._groups(extra=track)
@@ -490,16 +614,7 @@ class Engine:
             if not old or not old.exists():
                 continue
             in_folder, album, year = self._placement(t, groups)
-            dest = library.track_path(
-                self.library,
-                artist=t.artist,
-                title=t.title or t.yt_title,
-                album=album,
-                year=year,
-                track_no=t.track_no,
-                album_artist=t.album_artist,
-                in_album_folder=in_folder,
-            )
+            dest = self._dest(t, in_folder, album, year)
             if dest == old and album == t.album and year == t.year:
                 continue
             cover = library.read_cover(old)
@@ -532,6 +647,13 @@ class Engine:
         return moved
 
     def _cover(self, track: Track) -> bytes | None:
+        if track.origin == "import" and track.source_path:
+            own = importer.embedded_cover(Path(track.source_path))
+            if own:
+                try:
+                    return audio.to_jpeg(own)
+                except RuntimeError:
+                    pass
         urls = [track.cover_url] if track.cover_url else []
         for c in track.candidates:  # fall back to another source's art for the same album
             same_album = (

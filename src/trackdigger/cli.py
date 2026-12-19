@@ -56,6 +56,29 @@ def cmd_sync(args, settings: Settings) -> int:
     return 0
 
 
+def cmd_import(args, settings: Settings) -> int:
+    from pathlib import Path
+
+    folder = Path(args.folder).expanduser()
+    if not folder.is_dir():
+        print(f"Not a folder: {folder}")
+        return 1
+    engine = _engine(settings)
+    if args.preview:
+        from . import importer
+
+        entries = engine.import_preview(folder)
+        counts: dict[str, int] = {}
+        for e in entries:
+            counts[e.kind] = counts.get(e.kind, 0) + 1
+            print(f"{e.kind:9} {'/'.join(e.rel)}  ->  {importer.destination(e)}  ({e.reason})")
+        print("\n" + ", ".join(f"{n} {k}" for k, n in sorted(counts.items())))
+        return 0
+    engine.job.say = print  # type: ignore[method-assign]
+    engine.import_folder(folder, engine.job)
+    return 0
+
+
 def cmd_status(args, settings: Settings) -> int:
     engine = _engine(settings)
     print(f"Library: {settings.library}")
@@ -136,6 +159,13 @@ def build_parser() -> argparse.ArgumentParser:
     sync = sub.add_parser("sync", help="download and file new songs from your playlists")
     sync.add_argument("--playlist", type=int, action="append", help="playlist id (repeatable)")
     sync.set_defaults(func=cmd_sync)
+
+    imp = sub.add_parser("import", help="copy songs you already have into the library")
+    imp.add_argument("folder")
+    imp.add_argument(
+        "--preview", action="store_true", help="show what would happen, change nothing"
+    )
+    imp.set_defaults(func=cmd_import)
 
     st = sub.add_parser("status", help="show playlists and track counts")
     st.set_defaults(func=cmd_status)

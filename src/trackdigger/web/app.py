@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .. import __version__, library
+from .. import __version__, importer, library
 from ..config import Settings, save_settings
 from ..phonesync import (
     Status,
@@ -275,6 +275,43 @@ def create_app(
             raise HTTPException(404, "Audio not downloaded yet")
         return FileResponse(t.source_path)
 
+    # import ------------------------------------------------------------------------------
+
+    def import_context(folder: str = "", preview: dict | None = None, error: str = "") -> dict:
+        return {"folder": folder, "preview": preview, "error": error}
+
+    @app.get("/import", response_class=HTMLResponse)
+    def import_page(request: Request):
+        return page(request, "import.html", **import_context())
+
+    @app.post("/import/preview", response_class=HTMLResponse)
+    def import_preview(request: Request, folder: str = Form(...)):
+        path = Path(folder.strip()).expanduser()
+        if not path.is_dir():
+            return page(request, "import.html", **import_context(folder, error="Not a folder."))
+        entries = eng().import_preview(path)
+        kinds = {k: [e for e in entries if e.kind == k] for k in ("artist", "mix", "review")}
+        kinds["duplicate"] = [e for e in entries if e.kind == "duplicate"]
+        summary = {
+            "total": len(entries),
+            "convert": sum(1 for e in entries if e.convert and e.kind != "duplicate"),
+            "kinds": kinds,
+            "artists": len({e.artist for e in kinds["artist"]}),
+            "dest": importer.destination,
+        }
+        return page(request, "import.html", **import_context(folder, preview=summary))
+
+    @app.post("/import/run", response_class=HTMLResponse)
+    def import_run(request: Request, folder: str = Form(...)):
+        path = Path(folder.strip()).expanduser()
+        e = eng()
+        if not path.is_dir():
+            return page(request, "import.html", **import_context(folder, error="Not a folder."))
+        if not e.job.running:
+            job = e.job = Job(running=True)
+            threading.Thread(target=_safe_import, args=(e, path, job), daemon=True).start()
+        return page(request, "import.html", **import_context(folder))
+
     # recommendations -------------------------------------------------------------------
 
     def recs_context() -> dict:
@@ -460,6 +497,14 @@ def _safe_run(engine: Engine, ids: list[int] | None, job: Job) -> None:
 def _safe_recommend(engine: Engine, job: Job) -> None:
     try:
         engine.recommend(job)
+    except RuntimeError as e:
+        engine.job.say(str(e))
+        engine.job.running = False
+
+
+def _safe_import(engine: Engine, folder: Path, job: Job) -> None:
+    try:
+        engine.import_folder(folder, job)
     except RuntimeError as e:
         engine.job.say(str(e))
         engine.job.running = False

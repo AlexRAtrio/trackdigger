@@ -19,7 +19,7 @@ def client(settings, engine, monkeypatch):
 
 
 def test_pages_render(client):
-    for path in ("/", "/review", "/library", "/settings", "/job"):
+    for path in ("/", "/review", "/library", "/settings", "/job", "/import"):
         assert client.get(path).status_code == 200
 
 
@@ -107,3 +107,12 @@ def test_library_browse_play_and_cover(client, engine, settings):
     assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg"
     assert client.get(f"/library/cover/{t.video_id}").headers["content-type"].startswith("image/")
     assert client.get("/library/file/nope").status_code == 404
+
+
+def test_import_preview_page(client, tmp_path):
+    from tests.test_importer import _mp3
+
+    _mp3(tmp_path / "old" / "a.mp3", artist="Pink Floyd", title="Time")
+    r = client.post("/import/preview", data={"folder": str(tmp_path / "old")})
+    assert r.status_code == 200 and "1 files found" in r.text and "Pink Floyd" in r.text
+    assert "Not a folder" in client.post("/import/preview", data={"folder": "/nope"}).text
