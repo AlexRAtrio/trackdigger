@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Tidy · TrackDigger{% endblock %}
+{% block content %}
+<h1>Tidy with AI</h1>
+<p class="muted">Finds the small stuff: one artist spelled two ways, duplicate songs, artist and title swapped, leftovers like "(Official Video)". It only <b>proposes</b>. Nothing changes until you tick a proposal and press Apply. It sends the model text only (artist, title, album, year, genre, file name), never audio.</p>
+{% if request.query_params.get("error") %}<p class="notice">{{ request.query_params.get("error") }}</p>{% endif %}
+{% if request.query_params.get("done") %}<p class="notice">{{ request.query_params.get("done") }}</p>{% endif %}
+
+<div class="panel">
+  <div class="row">
+    <form hx-post="/tidy/run" hx-target="#job" hx-swap="outerHTML">
+      <button class="primary" {{ 'disabled' if job.running or not ai_ready }}>Look for clean-ups</button>
+    </form>
+    <span class="muted">Model <code>{{ ai_model }}</code> ·
+      {% if ai_ready %}<b class="conf high">key found</b> <span style="font-size:.8rem">({{ ai_source }})</span>
+      {% else %}<b class="conf low">no API key</b>
+        <span style="font-size:.8rem">Put <code>ANTHROPIC_API_KEY=...</code> in a <code>.env</code> file in the folder where you run <code>trackdigger</code>, or in <code>{{ env_path }}</code>.</span>{% endif %}
+    </span>
+  </div>
+  {% include "_job.html" %}
+</div>
+
+{% if proposals %}
+<form method="post" action="/tidy/act">
+  <div class="row" style="margin:.8rem 0">
+    <button class="primary" name="action" value="apply">Apply ticked</button>
+    <button name="action" value="reject">Reject ticked</button>
+    <label style="display:inline"><input type="checkbox" onclick="document.querySelectorAll('input[name=ids]').forEach(c => c.checked = this.checked)"> tick all</label>
+  </div>
+  {% for kind, title in [("artist", "Same artist, different spelling"), ("fix", "Wrong name or title"), ("duplicate", "Duplicates (the others are deleted from the library)")] %}
+    {% set items = proposals | selectattr("kind", "equalto", kind) | list %}
+    {% if items %}
+    <h2>{{ title }} <span class="muted">· {{ items | length }}</span></h2>
+    {% for p in items %}
+    <div class="panel">
+      <label style="display:flex;gap:.6rem;align-items:flex-start"><input type="checkbox" name="ids" value="{{ p.id }}">
+        <span>
+        {% if kind == "artist" %}
+          {% for v in p.payload["from"] %}<s>{{ v }}</s>{% if not loop.last %}, {% endif %}{% endfor %} → <b>{{ p.payload["to"] }}</b>
+        {% elif kind == "fix" %}
+          {{ p.payload["label"] }}<br>
+          {% for k, v in p.payload["set"].items() %}<span class="muted">{{ k }}:</span> <s>{{ p.payload["was"][k] or "—" }}</s> → <b>{{ v }}</b>{% if not loop.last %} · {% endif %}{% endfor %}
+        {% else %}
+          keep <b>{{ p.payload["keep_label"] }}</b><br>
+          delete {% for l in p.payload["drop_labels"] %}<s>{{ l }}</s>{% if not loop.last %}, {% endif %}{% endfor %}
+        {% endif %}
+        <br><span class="muted" style="font-size:.85rem">{{ p.reason }}</span></span>
+      </label>
+    </div>
+    {% endfor %}
+    {% endif %}
+  {% endfor %}
+</form>
+{% else %}
+<p class="muted">No proposals waiting.</p>
+{% endif %}
+{% endblock %}

@@ -18,6 +18,7 @@
     <a href="/review" class="{{ 'active' if here.startswith('/review') or here.startswith('/track') }}">Review{% if counts.review %}<span class="badge" title="Songs waiting for you to check their name">{{ counts.review }}</span>{% endif %}</a>
     <a href="/library" class="{{ 'active' if here == '/library' }}">Library</a>
     <a href="/recommendations" class="{{ 'active' if here == '/recommendations' }}">Recommendations</a>
+    <a href="/tidy" class="{{ 'active' if here == '/tidy' }}">Tidy</a>
     <a href="/import" class="{{ 'active' if here == '/import' }}">Import</a>
     <a href="/phone" class="{{ 'active' if here == '/phone' }}">Phone</a>
     <a href="/settings" class="{{ 'active' if here == '/settings' }}">Settings</a>

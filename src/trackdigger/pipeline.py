@@ -18,8 +18,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 
-from . import audio, importer, library
+from . import audio, importer, library, tidy
 from . import youtube as yt
+from .ai import AIClient
 from .config import Settings
 from .db import State, Track, now
 from .metadata import Http, match
@@ -115,6 +116,7 @@ class Engine:
         self._run_lock = threading.Lock()
         self.auth = YouTubeAuth(settings)
         self.recs = Recommender(self)
+        self.ai = AIClient()
 
     # runs ------------------------------------------------------------------------------
 
@@ -180,6 +182,25 @@ class Engine:
         except Exception as e:  # noqa: BLE001
             log.debug("Genre scan failed", exc_info=True)
             job.say(f"Genre scan stopped: {e}")
+        finally:
+            job.running = False
+            job.finished_at = now()
+            self._run_lock.release()
+        return job
+
+    def ai_tidy(self, job: Job | None = None) -> Job:
+        """Ask the LLM for clean-up proposals. Changes nothing."""
+        if not self._run_lock.acquire(blocking=False):
+            raise RuntimeError("A run is already in progress")
+        job = self.job = job or Job()
+        job.label, job.running, job.started_at = "AI tidy", True, now()
+        try:
+            tidy.find(self, job)
+        except Stopped:
+            job.say("Stopped.")
+        except Exception as e:  # noqa: BLE001
+            log.debug("AI tidy failed", exc_info=True)
+            job.say(f"AI tidy stopped: {e}")
         finally:
             job.running = False
             job.finished_at = now()
@@ -635,7 +656,7 @@ class Engine:
         year = min((m.year for m in members if m.year), default=track.year)
         return len(members) >= self.settings.min_album_songs, name, year
 
-    def regroup(self, job: Job | None = None) -> int:
+    def regroup(self, job: Job | None = None, only: set[str] | None = None) -> int:
         """Move filed songs to where the grouping rules now put them (e.g. a second song from an
         album arrived, so both move from the artist's folder into the album's folder). Re-tags
         only what changed and never re-encodes audio."""
@@ -643,13 +664,15 @@ class Engine:
         groups = self._groups()
         moved = 0
         for t in self.state.tracks(status="written"):
+            if only is not None and t.video_id not in only:
+                continue
             old = Path(t.output_path) if t.output_path else None
             if not old or not old.exists():
                 continue
             in_folder, album, year = self._placement(t, groups)
             dest = self._dest(t, in_folder, album, year)
-            if dest == old and album == t.album and year == t.year:
-                continue
+            if only is None and dest == old and album == t.album and year == t.year:
+                continue  # with `only`, the tags are always re-written (a name just changed)
             cover = library.read_cover(old)
             if dest != old:
                 dest = library.unique_path(dest, t.video_id)

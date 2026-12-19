@@ -72,6 +72,16 @@ CREATE TABLE IF NOT EXISTS recommendations (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS ai_proposals (
+    id INTEGER PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'proposed',
+    note TEXT,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS artist_genres (
     artist_key TEXT PRIMARY KEY,
     artist TEXT NOT NULL,
@@ -532,6 +542,29 @@ class State:
             "('written', 'approved', 'review', 'downloaded')"
         )
         return {f"{normalize(r['artist'])}|{normalize(r['title'] or r['yt_title'])}" for r in rows}
+
+    def add_ai_proposal(self, kind: str, payload: dict, reason: str) -> bool:
+        """Store a proposal. The same proposal (even one you rejected) is never stored twice."""
+        body = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+        with self.lock, self.conn:
+            cur = self.conn.execute(
+                "INSERT OR IGNORE INTO ai_proposals (key, kind, payload, reason, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (f"{kind}:{body}", kind, body, reason, now()),
+            )
+        return cur.rowcount > 0
+
+    def ai_proposals(self, status: str | None = None) -> list[dict]:
+        sql = "SELECT * FROM ai_proposals" + (" WHERE status = ?" if status else "")
+        rows = self._all(sql + " ORDER BY kind, id", (status,) if status else ())
+        return [{**dict(r), "payload": json.loads(r["payload"])} for r in rows]
+
+    def set_ai_status(self, ids: Iterable[int], status: str, note: str | None = None) -> None:
+        with self.lock, self.conn:
+            for i in ids:
+                self.conn.execute(
+                    "UPDATE ai_proposals SET status = ?, note = ? WHERE id = ?", (status, note, i)
+                )
 
     def set_artist_genre(self, artist: str, genre: str, tags: list[str] | None = None) -> None:
         from .titles import normalize

@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .. import __version__, importer, library
+from .. import __version__, ai, importer, library, tidy
 from ..config import Settings, save_settings
 from ..phonesync import (
     Status,
@@ -460,6 +460,48 @@ def create_app(
             raise HTTPException(400)
         return RedirectResponse("/recommendations", status_code=303)
 
+    # tidy with AI ------------------------------------------------------------------------
+
+    @app.get("/tidy", response_class=HTMLResponse)
+    def tidy_page(request: Request):
+        e = eng()
+        return page(
+            request,
+            "tidy.html",
+            proposals=e.state.ai_proposals(status="proposed"),
+            ai_ready=e.ai.configured,
+            ai_source=e.ai.source(),
+            ai_model=e.ai.model,
+            env_path=str(ai.env_paths()[-1]),
+        )
+
+    @app.post("/tidy/run", response_class=HTMLResponse)
+    def tidy_run(request: Request):
+        e = eng()
+        if not e.job.running:
+            job = e.job = Job(running=True)
+            threading.Thread(target=_safe_tidy, args=(e, job), daemon=True).start()
+        return templates.TemplateResponse(request, "_job.html", {"job": e.job})
+
+    @app.post("/tidy/act")
+    def tidy_act(ids: Annotated[list[int], Form()] = (), action: Annotated[str, Form()] = ""):
+        e = eng()
+        if not ids:
+            return RedirectResponse("/tidy", status_code=303)
+        if action == "reject":
+            e.state.set_ai_status(ids, "rejected")
+            return RedirectResponse("/tidy", status_code=303)
+        if e.job.running:
+            return RedirectResponse(
+                f"/tidy?error={quote('A run is in progress. Try again when it has finished.')}",
+                status_code=303,
+            )
+        result = tidy.apply(e, list(ids))
+        msg = f"Applied {result['applied']}" + (
+            f", skipped {result['skipped']}" if result["skipped"] else ""
+        )
+        return RedirectResponse(f"/tidy?done={quote(msg)}", status_code=303)
+
     @app.post("/recommendations/connect")
     def youtube_connect(request: Request):
         try:
@@ -573,6 +615,14 @@ def _safe_run(engine: Engine, ids: list[int] | None, job: Job) -> None:
 def _safe_genres(engine: Engine, job: Job) -> None:
     try:
         engine.scan_genres(job)
+    except RuntimeError as e:
+        engine.job.say(str(e))
+        engine.job.running = False
+
+
+def _safe_tidy(engine: Engine, job: Job) -> None:
+    try:
+        engine.ai_tidy(job)
     except RuntimeError as e:
         engine.job.say(str(e))
         engine.job.running = False

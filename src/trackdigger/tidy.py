@@ -1,0 +1,182 @@
+"""The LLM clean-up step: find proposals, and apply the ones you approved.
+
+Nothing here changes the library until ``apply`` runs on proposals you approved.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from . import ai
+from .titles import normalize
+
+if TYPE_CHECKING:
+    from .db import Track
+    from .pipeline import Engine, Job
+
+VARIOUS = "Various Artists"
+MAX_TEXT = 200
+
+
+def _label(t: Track) -> str:
+    return f"{t.artist or '?'} – {t.title or t.yt_title}" + (f" ({t.album})" if t.album else "")
+
+
+def _clean(value) -> str | None:
+    if not isinstance(value, str):
+        return None
+    value = " ".join(value.split())
+    return value if value and len(value) <= MAX_TEXT else None
+
+
+def find(engine: Engine, job: Job) -> int:
+    """Ask the model for proposals and store them. Returns how many new ones were stored."""
+    if not engine.ai.configured:
+        raise ai.AIError(
+            "No Anthropic API key found. Put ANTHROPIC_API_KEY=... in a .env file next to "
+            f"your .credentials (for example {ai.env_paths()[-1]})."
+        )
+    tracks = [
+        t
+        for t in engine.state.tracks(status="written")
+        if t.output_path and Path(t.output_path).exists()
+    ]
+    new = 0
+
+    # 1. artist spellings
+    counts: dict[str, int] = {}
+    for t in tracks:
+        for name in {t.artist, t.album_artist}:
+            if name and name != VARIOUS:
+                counts[name] = counts.get(name, 0) + 1
+    names = sorted(counts.items(), key=lambda kv: (normalize(kv[0]), kv[0]))
+    chunks = [names[i : i + ai.ARTIST_BATCH] for i in range(0, len(names), ai.ARTIST_BATCH)]
+    songs = [tracks[i : i + ai.BATCH] for i in range(0, len(tracks), ai.BATCH)]
+    job.total, job.done = len(chunks) + len(songs), 0
+    job.say(f"Checking {len(names)} artist names and {len(tracks)} songs with {engine.ai.model}.")
+    for chunk in chunks:
+        job.checkpoint()
+        result = engine.ai.propose(ai.artist_prompt(chunk))
+        known = {n for n, _ in chunk}
+        for g in result.get("artist_groups") or []:
+            keep = _clean(g.get("keep"))
+            variants = sorted(
+                {v for v in g.get("variants") or [] if isinstance(v, str) and v in known} - {keep}
+            )
+            if keep in known and variants:
+                reason = _clean(g.get("reason")) or "Same artist"
+                new += engine.state.add_ai_proposal(
+                    "artist", {"to": keep, "from": variants}, reason
+                )
+        job.done += 1
+
+    # 2. songs, sorted so look-alikes sit in the same request
+    ordered = ai.sorted_by_name(tracks)
+    for i in range(0, len(ordered), ai.BATCH):
+        job.checkpoint()
+        batch = ordered[i : i + ai.BATCH]
+        rows = [(n, t, Path(t.output_path).name) for n, t in enumerate(batch, 1)]
+        result = engine.ai.propose(ai.song_prompt(rows))
+        by_n = dict(enumerate(batch, 1))
+        for f in result.get("fixes") or []:
+            t = by_n.get(f.get("n"))
+            if not t:
+                continue
+            change = {}
+            for field in ("artist", "title", "album"):
+                value = _clean(f.get(field))
+                if value and value != (getattr(t, field) or ""):
+                    change[field] = value
+            if change:
+                payload = {
+                    "video_id": t.video_id,
+                    "label": _label(t),
+                    "was": {k: getattr(t, k) for k in change},
+                    "set": change,
+                }
+                new += engine.state.add_ai_proposal(
+                    "fix", payload, _clean(f.get("reason")) or "Looks wrong"
+                )
+        for d in result.get("duplicates") or []:
+            members = []
+            for n in d.get("ns") or []:
+                if by_n.get(n) and by_n[n] not in members:
+                    members.append(by_n[n])
+            keep = by_n.get(d.get("keep"))
+            if len(members) >= 2 and keep in members:
+                drop = [t for t in members if t is not keep]
+                payload = {
+                    "keep": keep.video_id,
+                    "keep_label": _label(keep),
+                    "drop": [t.video_id for t in drop],
+                    "drop_labels": [_label(t) for t in drop],
+                }
+                new += engine.state.add_ai_proposal(
+                    "duplicate", payload, _clean(d.get("reason")) or "Same recording"
+                )
+        job.done += 1
+    job.say(f"{new} new proposals. Nothing has changed yet: review them on this page.")
+    return new
+
+
+def apply(engine: Engine, ids: list[int], job: Job | None = None) -> dict[str, int]:
+    """Apply approved proposals, then re-file the songs they touched."""
+    done = {"applied": 0, "skipped": 0}
+    touched: set[str] = set()
+    st = engine.state
+    wanted = {p["id"]: p for p in st.ai_proposals(status="proposed")}
+    for pid in ids:
+        p = wanted.get(pid)
+        if not p:
+            continue
+        data = p["payload"]
+        note = None
+        if p["kind"] == "artist":
+            n = 0
+            for t in st.tracks(status="written"):
+                fields = {}
+                if t.artist in data["from"]:
+                    fields["artist"] = data["to"]
+                if t.album_artist in data["from"]:
+                    fields["album_artist"] = data["to"]
+                if fields:
+                    engine.update(t.video_id, fields=fields)
+                    touched.add(t.video_id)
+                    n += 1
+            note = f"{n} songs updated"
+        elif p["kind"] == "fix":
+            try:
+                t = st.get(data["video_id"])
+            except KeyError:
+                t = None
+            if not t or any((getattr(t, k) or "") != (v or "") for k, v in data["was"].items()):
+                note = "The song changed since this was proposed, so it was left alone"
+            else:
+                engine.update(t.video_id, fields=data["set"])
+                touched.add(t.video_id)
+                note = "updated"
+        elif p["kind"] == "duplicate":
+            removed = 0
+            for vid in data["drop"]:
+                try:
+                    st.get(vid)
+                except KeyError:
+                    continue
+                if st.in_active_playlist(vid):
+                    continue  # a sync would just bring it back: leave it for you to decide
+                engine.forget(vid, delete_file=True)
+                removed += 1
+            note = (
+                f"{removed} removed" if removed else "Still in a playlist, so nothing was removed"
+            )
+            if not removed:
+                st.set_ai_status([pid], "skipped", note)
+                done["skipped"] += 1
+                continue
+        skipped = (note or "").startswith("The song changed")
+        st.set_ai_status([pid], "skipped" if skipped else "applied", note)
+        done["skipped" if skipped else "applied"] += 1
+    if touched:
+        engine.regroup(job, only=touched)
+    return done

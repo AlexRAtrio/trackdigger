@@ -1,0 +1,143 @@
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+
+from trackdigger import ai, tidy
+from trackdigger.pipeline import Job
+
+URL = "https://yt.test/list=A"
+
+
+def fake_client(handler):
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def reply(payload):
+    return httpx.Response(
+        200, json={"content": [{"type": "tool_use", "name": "propose", "input": payload}]}
+    )
+
+
+@pytest.fixture
+def filed(engine, settings):
+    settings.auto_approve = 0.5
+    engine.add_playlist(URL)
+    engine.run()
+    return engine.state.tracks(status="written")
+
+
+def test_find_key_reads_env_file_and_environment(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    env = tmp_path / ".env"
+    env.write_text("OTHER=1\nexport ANTHROPIC_API_KEY='sk-test'\n")
+    assert ai.find_key([env]) == ("sk-test", str(env))
+    assert ai.find_key([tmp_path / "missing"]) == ("", "")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-env")
+    assert ai.find_key([env]) == ("sk-env", "environment")
+
+
+def test_no_key_means_a_clear_error(engine, monkeypatch, tmp_path):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(ai, "env_paths", lambda: [tmp_path / ".env"])
+    job = engine.ai_tidy(Job())
+    assert any("No Anthropic API key" in line for line in job.lines)
+
+
+def test_proposals_are_stored_but_change_nothing_until_applied(engine, filed):
+    a = filed[0]
+    before = [Path(t.output_path) for t in filed]
+    seen = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        seen.append(body["messages"][0]["content"])
+        assert request.headers["x-api-key"] == "sk-test" and body["model"] == ai.MODEL
+        if "artist names" in body["messages"][0]["content"]:
+            return reply(
+                {
+                    "artist_groups": [
+                        {"keep": a.artist, "variants": [a.artist, "Not In Library"], "reason": "x"},
+                        {
+                            "keep": "Unknown Name",
+                            "variants": [a.artist],
+                            "reason": "bad: keep unknown",
+                        },
+                    ]
+                }
+            )
+        return reply(
+            {
+                "fixes": [{"n": 1, "title": "Fixed Title", "reason": "typo"}],
+                "duplicates": [{"ns": [1, 2], "keep": 1, "reason": "same"}],
+            }
+        )
+
+    engine.ai = ai.AIClient(key="sk-test", client=fake_client(handler))
+    job = engine.ai_tidy(Job())
+    assert job.total == 2 and len(seen) == 2
+    kinds = sorted(p["kind"] for p in engine.state.ai_proposals())
+    assert kinds == ["duplicate", "fix"]  # the artist group had no real variant besides "keep"
+    assert all(p.exists() for p in before)
+    # running again never stores the same proposal twice
+    engine.ai_tidy(Job())
+    assert len(engine.state.ai_proposals()) == 2
+
+
+def test_apply_fix_renames_the_file_and_duplicate_removes_the_other(engine, filed):
+    t = filed[0]
+    old = Path(t.output_path)
+    st = engine.state
+    st.add_ai_proposal(
+        "fix",
+        {
+            "video_id": t.video_id,
+            "label": "x",
+            "was": {"title": t.title},
+            "set": {"title": "Fixed Title"},
+        },
+        "typo",
+    )
+    fix_id = st.ai_proposals()[0]["id"]
+    assert tidy.apply(engine, [fix_id]) == {"applied": 1, "skipped": 0}
+    after = st.get(t.video_id)
+    assert after.title == "Fixed Title" and Path(after.output_path).exists() and not old.exists()
+    assert "Fixed Title" in Path(after.output_path).name
+    # stale proposal is skipped
+    st.add_ai_proposal(
+        "fix",
+        {"video_id": t.video_id, "label": "x", "was": {"title": "Old"}, "set": {"title": "Zzz"}},
+        "typo",
+    )
+    stale = [p for p in st.ai_proposals(status="proposed")][0]["id"]
+    assert tidy.apply(engine, [stale]) == {"applied": 0, "skipped": 1}
+    assert st.get(t.video_id).title == "Fixed Title"
+
+
+def test_artist_merge_updates_every_matching_song(engine, filed):
+    a, b = filed[0], filed[1]
+    engine.state.add_ai_proposal("artist", {"to": a.artist, "from": [b.artist]}, "same")
+    pid = engine.state.ai_proposals()[0]["id"]
+    tidy.apply(engine, [pid])
+    assert engine.state.get(b.video_id).artist == a.artist
+    assert Path(engine.state.get(b.video_id).output_path).exists()
+
+
+def test_tidy_page_and_actions(engine, filed, settings, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from trackdigger.web.app import create_app
+
+    client = TestClient(create_app(settings, engine=engine))
+    t = filed[0]
+    engine.state.add_ai_proposal(
+        "fix",
+        {"video_id": t.video_id, "label": "L", "was": {"title": "a"}, "set": {"title": "b"}},
+        "typo",
+    )
+    page = client.get("/tidy").text
+    assert "Tidy with AI" in page and "typo" in page
+    pid = engine.state.ai_proposals()[0]["id"]
+    client.post("/tidy/act", data={"ids": [pid], "action": "reject"})
+    assert engine.state.ai_proposals(status="proposed") == []
