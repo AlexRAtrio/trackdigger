@@ -6,7 +6,7 @@
 <form method="post" action="/settings" class="panel">
   <div class="fields">
     <div style="grid-column: 1 / -1">
-      <label>Library folder (point your sync tool, e.g. Syncthing, at this folder)</label>
+      <label>Library folder (to get it on your phone, see <a href="/phone">Phone</a>)</label>
       <input name="library_dir" value="{{ settings.library_dir }}" required>
     </div>
     <div>
@@ -29,7 +29,7 @@
     </div>
   </div>
   <p class="muted">TrackDigger never cuts anything by itself. It can suggest trims for you to accept or ignore under Review:</p>
-  <p><label style="display:inline"><input type="checkbox" name="suggest_silence" value="true" {{ 'checked' if settings.suggest_silence }}> Suggest cutting long silences (1.5 s or more) at the start or end</label></p>
+  <p><label style="display:inline"><input type="checkbox" name="suggest_silence" value="true" {{ 'checked' if settings.suggest_silence }}> Suggest cutting long silences (3 s or more) at the start or end</label></p>
   <p><label style="display:inline"><input type="checkbox" name="suggest_sponsorblock" value="true" {{ 'checked' if settings.suggest_sponsorblock }}> Suggest cutting non-music parts reported to SponsorBlock (applause, talking, intros)</label></p>
   <button class="primary">Save</button>
 </form>

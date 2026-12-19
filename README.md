@@ -26,8 +26,8 @@ hike, or wherever streaming doesn't reach.
   same recording: covers, karaoke, live and remix versions and compilations are ignored. Songs whose
   artist is unclear wait for a quick review instead of being written wrong.
 - **Yours, locally.** A small web UI that runs on your own computer (macOS, Windows, Linux). There's
-  no server, no account and no tracking. Your library is an ordinary folder you can sync to your
-  phone with any tool, such as [Syncthing](https://syncthing.net).
+  no server, no account and no tracking. Your library is an ordinary folder. The **Phone** tab sets up
+  [Syncthing](https://syncthing.net) to copy it to your phone ([step by step](docs/phone-sync.md)).
 
 > **Status:** early (phase 1). Coming next: splitting long mixes into tracks, and suggestions for
 > the rest of an album or artist.

@@ -1,0 +1,75 @@
+<div id="phone-status" hx-get="/phone/status" hx-trigger="every 5s" hx-swap="outerHTML">
+{% if sync.state == "not_installed" or sync.state == "not_running" %}
+  <div class="panel">
+    <h2 style="margin-top:0">1. Install and start Syncthing</h2>
+    {% if sync.state == "not_installed" %}
+      <p>Syncthing isn't installed on this computer yet. Open a terminal and run:</p>
+    {% else %}
+      <p>Syncthing is installed but not running. Start it with:</p>
+    {% endif %}
+    <pre class="log">{{ install_hint }}</pre>
+    <p class="muted">This page checks every few seconds and carries on by itself once Syncthing is up.</p>
+  </div>
+{% else %}
+  <div class="panel">
+    <h2 style="margin-top:0">1. Syncthing is running {% if sync.folder_configured %}✓{% endif %}</h2>
+    {% if sync.folder_configured and sync.folder_path_ok %}
+      <p>Your library is shared <b>send only</b> ({{ (sync.library_bytes / 1048576)|round(1) }} MB). The app's database and raw downloads are left out.</p>
+    {% else %}
+      <p>{% if sync.folder_configured %}Syncthing shares a different folder than your library right now.{% else %}Your library isn't shared yet.{% endif %}</p>
+      <form method="post" action="/phone/setup"><button class="primary">Share my library with Syncthing</button></form>
+    {% endif %}
+  </div>
+
+  {% for w in sync.waiting %}
+  <div class="panel">
+    <h2 style="margin-top:0">A device wants to connect</h2>
+    <p><b>{{ w.name }}</b> <span class="muted">{{ w.address }}</span></p>
+    <p>If that is your phone, accept it. TrackDigger then shares the library with it.</p>
+    <form method="post" action="/phone/accept" class="row">
+      <input type="hidden" name="device_id" value="{{ w.id }}">
+      <input name="name" value="{{ w.name }}" aria-label="Name for this device">
+      <button class="primary">Accept my phone</button>
+    </form>
+  </div>
+  {% endfor %}
+
+  <div class="panel">
+    <h2 style="margin-top:0">2. Your phones</h2>
+    {% for p in sync.phones %}
+      <div class="row" style="margin-bottom:.4rem">
+        <b>{{ p.name }}</b>
+        {% if p.connected %}
+          <span class="conf high">connected{% if p.completion is not none %} · {{ p.completion|round(0)|int }}% synced{% endif %}</span>
+        {% else %}
+          <span class="muted">not connected (phone off, or not on the same Wi-Fi)</span>
+        {% endif %}
+        <span class="grow"></span>
+        <form method="post" action="/phone/remove"><input type="hidden" name="device_id" value="{{ p.device_id }}"><button class="small danger">Stop sharing</button></form>
+      </div>
+    {% else %}
+      <p class="muted">No phone yet. To add one:</p>
+      <ol>
+        <li>Install <b>Syncthing-Fork</b> on the phone (<a href="https://f-droid.org/en/packages/com.github.catfriend1.syncthingfork/">F-Droid</a>).</li>
+        <li>In the phone app open <b>Devices → +</b> and scan this code. It is this computer's ID.</li>
+        <li>Come back to this page: the phone shows up above as "A device wants to connect". Press <b>Accept my phone</b>.</li>
+        <li>On the phone, accept the folder <b>TrackDigger</b>. Set the folder path to <code>/storage/emulated/0/Music/TrackDigger</code> and the type to <b>Receive Only</b>.</li>
+      </ol>
+      <div class="row">
+        <div class="qr">{{ qr|safe }}</div>
+        <div class="grow">
+          <label>This computer's ID (to type instead of scanning)</label>
+          <input readonly value="{{ sync.my_id }}" style="width:100%" onclick="this.select()">
+        </div>
+      </div>
+      <details style="margin-top:1rem"><summary class="muted">The phone's ID doesn't show up here? Enter it by hand</summary>
+        <form method="post" action="/phone/accept" class="row" style="margin-top:.6rem">
+          <input name="device_id" placeholder="Phone's device ID (phone app: Menu → Show device ID)" class="grow" required>
+          <input name="name" placeholder="Name (e.g. Pixel)">
+          <button>Add phone</button>
+        </form>
+      </details>
+    {% endfor %}
+  </div>
+{% endif %}
+</div>

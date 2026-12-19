@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Phone · TrackDigger{% endblock %}
+{% block content %}
+<h1>Phone</h1>
+<p class="muted">Keep a copy of your library on your phone, over Wi-Fi, with <a href="https://syncthing.net">Syncthing</a>. The phone only receives: deleting or editing there never changes the library. Step by step: <code>docs/phone-sync.md</code> in the repo.</p>
+{% if request.query_params.get("error") %}<p class="notice">{{ request.query_params.get("error") }}</p>{% endif %}
+{% include "_phone_status.html" %}
+{% endblock %}

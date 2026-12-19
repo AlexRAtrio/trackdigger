@@ -10,6 +10,7 @@ import json
 import threading
 import webbrowser
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
@@ -18,20 +19,28 @@ from fastapi.templating import Jinja2Templates
 
 from .. import __version__, library
 from ..config import Settings, save_settings
+from ..phonesync import (
+    Status,
+    Syncthing,
+    SyncthingError,
+    install_hint,
+)
 from ..pipeline import Engine, Job
 
 HERE = Path(__file__).parent
 BROWSERS = ["", "chrome", "firefox", "safari", "edge", "brave", "chromium", "opera", "vivaldi"]
 
 
-def create_app(settings: Settings, engine: Engine | None = None) -> FastAPI:
+def create_app(
+    settings: Settings, engine: Engine | None = None, syncthing: Syncthing | None = None
+) -> FastAPI:
     app = FastAPI(title="TrackDigger", version=__version__, docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals["version"] = __version__
     templates.env.filters["mmss"] = _mmss
     templates.env.filters["clean"] = _clean
-    holder = {"engine": engine or Engine(settings)}
+    holder = {"engine": engine or Engine(settings), "syncthing": syncthing}
 
     def eng() -> Engine:
         return holder["engine"]
@@ -264,6 +273,56 @@ def create_app(settings: Settings, engine: Engine | None = None) -> FastAPI:
             raise HTTPException(404, "Audio not downloaded yet")
         return FileResponse(t.source_path)
 
+    # phone sync ------------------------------------------------------------------------
+
+    def sync_client() -> Syncthing | None:
+        return holder["syncthing"] or Syncthing.discover()
+
+    def phone_context() -> dict:
+        st = sync_client()
+        if st is None:
+            status = Status("not_installed")
+        else:
+            status = st.status(eng().library)
+            if status.state == "error":
+                status.state = "not_running"
+        qr = ""
+        if status.my_id:
+            import segno
+
+            qr = segno.make(status.my_id, error="m").svg_inline(scale=5, dark="#e9e7ff", light=None)
+        return {"sync": status, "qr": qr, "install_hint": install_hint()}
+
+    @app.get("/phone", response_class=HTMLResponse)
+    def phone(request: Request):
+        return page(request, "phone.html", **phone_context())
+
+    @app.get("/phone/status", response_class=HTMLResponse)
+    def phone_status(request: Request):
+        return page(request, "_phone_status.html", **phone_context())
+
+    def _phone_action(fn) -> RedirectResponse:
+        try:
+            st = sync_client()
+            if st is None:
+                raise SyncthingError("Syncthing isn't installed.")
+            fn(st)
+        except SyncthingError as err:
+            return RedirectResponse(f"/phone?error={quote(str(err))}", status_code=303)
+        return RedirectResponse("/phone", status_code=303)
+
+    @app.post("/phone/setup")
+    def phone_setup():
+        return _phone_action(lambda st: st.ensure_folder(eng().library))
+
+    @app.post("/phone/accept")
+    def phone_accept(device_id: str = Form(...), name: str = Form("")):
+        return _phone_action(lambda st: st.add_phone(eng().library, device_id, name))
+
+    @app.post("/phone/remove")
+    def phone_remove(device_id: str = Form(...)):
+        return _phone_action(lambda st: st.remove_phone(eng().library, device_id))
+
     # settings --------------------------------------------------------------------------
 
     @app.get("/settings", response_class=HTMLResponse)
@@ -341,12 +400,21 @@ def _mmss(seconds: float | None) -> str:
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
+def _share_library(settings: Settings) -> None:
+    """On start, if Syncthing is installed, make sure it shares the library (send only)."""
+    with contextlib.suppress(Exception):
+        st = Syncthing.discover()
+        if st is not None:
+            st.ensure_folder(settings.library)
+
+
 def serve(
     settings: Settings, host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True
 ) -> None:
     import uvicorn
 
     app = create_app(settings)
+    threading.Thread(target=_share_library, args=(settings,), daemon=True).start()
     url = f"http://{host}:{port}"
     print(f"TrackDigger is running at {url}  (Ctrl+C to stop)")
     if open_browser:
