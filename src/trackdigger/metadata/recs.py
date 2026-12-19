@@ -121,29 +121,48 @@ def related_artist_songs(
     return out
 
 
-# Broad genres, most specific first. A tag such as "japanese city pop" lands in "city pop".
-BASE_GENRES = (
-    "city pop", "bossa nova", "k-pop", "j-pop", "hip hop", "hip-hop", "rap", "heavy metal",
-    "metal", "punk", "indie", "alternative", "rock", "pop", "folk", "country", "jazz", "blues",
-    "soul", "r&b", "funk", "reggae", "electronic", "house", "techno", "ambient", "classical",
-    "soundtrack", "latin", "disco", "singer-songwriter", "cantautore", "world",
-)  # fmt: skip
-_NOT_GENRES = {
-    "seen live", "american", "british", "italian", "french", "japanese", "german", "spanish",
-    "english", "male vocalists", "female vocalists", "favorites", "favourite", "all",
-    "usa", "uk", "united states", "male", "female", "00s", "90s", "80s", "70s", "60s", "50s",
-}  # fmt: skip
+# The closed list of genres (20 at most, "Other" included) that tags are folded into. Each entry
+# is (name, words that put a tag there); the first entry whose word appears in the tag wins, so
+# more specific genres come first.
+GENRE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("City Pop", ("city pop", "citypop")),
+    ("Bossa Nova & Latin", ("bossa", "latin", "salsa", "tango", "samba", "mpb", "flamenco")),
+    ("Reggae", ("reggae", "ska", "dub")),
+    ("Hip Hop", ("hip hop", "hip-hop", "rap", "trap")),
+    ("Metal", ("metal",)),
+    ("Punk", ("punk", "hardcore")),
+    ("Electronic", ("electro", "house", "techno", "trance", "synth", "edm", "drum and bass")),
+    ("Ambient", ("ambient", "new age", "drone", "chillout", "downtempo", "lo-fi", "lofi")),
+    ("Classical", ("classical", "orchestra", "opera", "baroque", "piano")),
+    ("Soundtrack", ("soundtrack", "score", "ost", "video game")),
+    ("Jazz", ("jazz", "swing", "bebop")),
+    ("Blues", ("blues",)),
+    ("Soul & R&B", ("soul", "r&b", "rnb", "motown", "gospel")),
+    ("Funk & Disco", ("funk", "disco")),
+    ("Country", ("country", "bluegrass", "americana", "western")),
+    ("Folk", ("folk", "acoustic", "celtic", "traditional", "singer-songwriter", "cantautor")),
+    ("Indie & Alternative", ("indie", "alternative", "shoegaze", "grunge", "emo", "post-")),
+    ("Rock", ("rock", "psychedelic", "blues rock", "prog")),
+    ("Pop", ("pop", "j-pop", "k-pop", "dance", "easy listening", "chanson")),
+)  # 19 genres, plus "Other"
+OTHER = "Other"
+GENRES = tuple(n for n, _ in GENRE_RULES) + (OTHER,)
 
 
 def broad_genre(tag: str) -> str | None:
-    """Map a free-form tag to one broad genre, or None if it isn't a genre."""
+    """Fold a free-form tag ("japanese city pop") into one of GENRES, or None if it isn't one."""
     t = tag.lower().strip()
-    if not t or t in _NOT_GENRES:
+    if not t:
         return None
-    for base in BASE_GENRES:
-        if base in t:
-            return {"hip-hop": "hip hop", "rap": "hip hop"}.get(base, base)
-    return t
+    for name, words in GENRE_RULES:
+        if any(w in t for w in words):
+            return name
+    return None
+
+
+def genre_of_tags(tags: list[str]) -> str:
+    """The first tag (they come most popular first) that fits the list, else Other."""
+    return next((g for g in map(broad_genre, tags) if g), OTHER)
 
 
 def artist_genres(http: Http, artist: str) -> list[str]:

@@ -538,6 +538,13 @@ class State:
                 (normalize(artist), artist, genre, json.dumps(tags or []), now()),
             )
 
+    def artist_tags(self) -> list[tuple[str, str, list[str]]]:
+        """(artist, genre, raw tags) for every scanned artist."""
+        return [
+            (r["artist"], r["genre"], json.loads(r["tags"] or "[]"))
+            for r in self._all("SELECT * FROM artist_genres")
+        ]
+
     def artist_genres(self) -> dict[str, str]:
         """normalised artist -> genre, for every artist already scanned."""
         return {r["artist_key"]: r["genre"] for r in self._all("SELECT * FROM artist_genres")}

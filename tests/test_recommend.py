@@ -436,20 +436,44 @@ def test_genres_are_scanned_and_recommendations_can_be_asked_for_one_genre(
         sources, "artist_genres", lambda http, artist: ["japanese city pop", "seen live"]
     )
     engine.scan_genres(Job())
-    assert engine.state.artist_genres() == {"calcutta": "city pop"}
-    assert engine.recs.genre_summary() == [{"genre": "city pop", "artists": 1, "songs": 2}]
+    assert engine.state.artist_genres() == {"calcutta": "City Pop"}
+    assert engine.recs.genre_summary() == [{"genre": "City Pop", "artists": 1, "songs": 2}]
 
-    engine.recommend(Job(), genre="rock")  # nobody here plays rock
+    engine.recommend(Job(), genre="Rock")  # nobody here plays rock
     assert engine.state.recommendations() == []
-    engine.recommend(Job(), genre="city pop")
+    engine.recommend(Job(), genre="City Pop")
     assert {r["title"] for r in engine.state.recommendations()} >= {"Limonata", "Pesto"}
 
 
+def test_scanning_genres_tags_the_library_files(
+    engine, backend, fake_sources, tmp_path, monkeypatch
+):
+    from mutagen.id3 import ID3
+
+    from trackdigger import library
+
+    _library(engine, backend)
+    f = tmp_path / "song.mp3"
+    f.write_bytes(b"")
+    library.write_tags(f, artist="Calcutta", title="Gaetano", album="Mainstream",
+                       album_artist=None, year=2015, track_no=1, cover_jpeg=None,
+                       video_id="own00000001")  # fmt: skip
+    t = engine.state.get("own00000001")
+    t.output_path = str(f)
+    engine.state.save(t)
+    monkeypatch.setattr(sources, "artist_genres", lambda http, artist: ["indie pop"])
+    engine.scan_genres(Job())
+    assert [str(g) for g in ID3(f).getall("TCON")] == ["Indie & Alternative"]
+    assert library.set_genre(f, "Indie & Alternative") is False  # already there
+
+
 def test_broad_genre_maps_tags_and_drops_non_genres():
-    assert sources.broad_genre("Japanese City Pop") == "city pop"
+    assert sources.broad_genre("Japanese City Pop") == "City Pop"
     assert sources.broad_genre("seen live") is None
-    assert sources.broad_genre("indie folk") == "indie"
-    assert sources.broad_genre("shoegaze") == "shoegaze"
+    assert sources.broad_genre("shoegaze") == "Indie & Alternative"
+    assert len(sources.GENRES) <= 20
+    assert sources.genre_of_tags(["seen live", "italian", "obscure thing"]) == "Other"
+    assert sources.genre_of_tags(["seen live", "indie pop"]) == "Indie & Alternative"
 
 
 def test_artist_genres_reads_musicbrainz_tags(tmp_path):
@@ -478,7 +502,7 @@ def test_page_shows_genre_buttons_and_headings(
     _library(engine, backend)
     monkeypatch.setattr(sources, "artist_genres", lambda http, artist: ["city pop"])
     engine.scan_genres(Job())
-    engine.recommend(Job(), genre="city pop")
+    engine.recommend(Job(), genre="City Pop")
     client = TestClient(create_app(settings, engine=engine))
     page = client.get("/recommendations").text
     assert "City Pop" in page and "1 artists, 2 songs" in page and "Limonata" in page

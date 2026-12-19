@@ -96,7 +96,9 @@ country, rock…) using MusicBrainz tags, with Deezer as a fallback. It looks up
 and only new artists on later scans, and you can stop it any time. Each genre then shows as a
 button with its number of artists and songs. Click one to find recommendations for that genre only:
 the rest of its albums, popular songs by its artists, and songs by similar artists. Results are
-grouped under their genre. Artists it can't classify are in **Other**.
+grouped under their genre. There are 19 genres plus **Other** for artists it can't classify. The
+genre is also written into each song's tags (the standard Genre field) so players, and the future
+phone app, can browse by it.
 
 Songs you imported belong to no playlist, so similar-artist trial songs for them go to the
 `_recommendations` playlist of your first playlist.

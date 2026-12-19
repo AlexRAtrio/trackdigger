@@ -436,6 +436,7 @@ class Engine:
                 track_no=track.track_no,
                 cover_jpeg=cover,
                 video_id=track.video_id,
+                genre=self._genre(track),
             )
             if in_folder:
                 library.write_folder_cover(dest.parent, cover)
@@ -458,6 +459,11 @@ class Engine:
             track.error = str(e)
             job.say(f"  Could not write {track.yt_title}: {e}")
         return self.state.save(track)
+
+    def _genre(self, t: Track) -> str | None:
+        from .titles import normalize
+
+        return self.state.artist_genres().get(normalize(t.artist))
 
     def _dest(self, t: Track, in_folder: bool, album: str | None, year: int | None) -> Path:
         return library.track_path(
@@ -659,6 +665,7 @@ class Engine:
                 track_no=t.track_no,
                 cover_jpeg=cover,
                 video_id=t.video_id,
+                genre=self._genre(t),
             )
             if in_folder:
                 library.write_folder_cover(dest.parent, cover)

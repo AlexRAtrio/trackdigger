@@ -352,8 +352,8 @@ def create_app(
         from ..titles import normalize
 
         for g in groups.values():
-            g["genre"] = genres.get(normalize(g["artist"]), "other")
-        ordered = sorted(groups.values(), key=lambda g: (g["genre"] == "other", g["genre"]))
+            g["genre"] = genres.get(normalize(g["artist"]), "Other")
+        ordered = sorted(groups.values(), key=lambda g: (g["genre"] == "Other", g["genre"]))
         statuses = e.state.recommendations()
         counts: dict[str, int] = {}
         for r in statuses:

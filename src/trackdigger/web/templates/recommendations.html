@@ -37,7 +37,7 @@
     {% for g in genres %}
     <form hx-post="/recommendations/find" hx-target="#job" hx-swap="outerHTML">
       <input type="hidden" name="genre" value="{{ g.genre }}">
-      <button class="small" {{ 'disabled' if job.running }} title="{{ g.artists }} artists, {{ g.songs }} songs">{{ g.genre|title }} <span class="muted">· {{ g.artists }} artists, {{ g.songs }} songs</span></button>
+      <button class="small" {{ 'disabled' if job.running }} title="{{ g.artists }} artists, {{ g.songs }} songs">{{ g.genre }} <span class="muted">· {{ g.artists }} artists, {{ g.songs }} songs</span></button>
     </form>
     {% endfor %}
   </div>
@@ -53,7 +53,7 @@
     <span class="muted">Tick the songs you want, then choose.</span>
   </div>
   {% for g in groups %}
-  {% if loop.first or groups[loop.index0 - 1].genre != g.genre %}<h3>{{ g.genre|title }}</h3>{% endif %}
+  {% if loop.first or groups[loop.index0 - 1].genre != g.genre %}<h3>{{ g.genre }}</h3>{% endif %}
   <div class="panel rec-group">
     <div class="row">
       <label style="display:inline"><input type="checkbox" onclick="this.closest('.rec-group').querySelectorAll('input[name=ids]').forEach(c => c.checked = this.checked)"> <b>{{ g.artist }}{% if g.album %} · {{ g.album }}{% endif %}</b></label>

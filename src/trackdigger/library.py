@@ -7,7 +7,20 @@ import re
 import unicodedata
 from pathlib import Path
 
-from mutagen.id3 import APIC, ID3, TALB, TDRC, TIT2, TPE1, TPE2, TRCK, TXXX, WOAS, ID3NoHeaderError
+from mutagen.id3 import (
+    APIC,
+    ID3,
+    TALB,
+    TCON,
+    TDRC,
+    TIT2,
+    TPE1,
+    TPE2,
+    TRCK,
+    TXXX,
+    WOAS,
+    ID3NoHeaderError,
+)
 
 UNKNOWN_ARTIST = "Unknown Artist"
 SINGLES = "Singles"
@@ -152,6 +165,7 @@ def write_tags(
     track_no: int | None,
     cover_jpeg: bytes | None,
     video_id: str,
+    genre: str | None = None,
 ) -> None:
     """ID3v2.3 tags (the version phone and Windows players read most reliably)."""
     with contextlib.suppress(ID3NoHeaderError):
@@ -164,6 +178,8 @@ def write_tags(
         tags.add(TALB(encoding=3, text=album))
     if album_artist or artist:
         tags.add(TPE2(encoding=3, text=album_artist or artist))
+    if genre:
+        tags.add(TCON(encoding=3, text=genre))
     if year:
         tags.add(TDRC(encoding=3, text=str(year)))
     if track_no:
@@ -192,3 +208,16 @@ def write_folder_cover(folder: Path, cover_jpeg: bytes | None) -> None:
     if not target.exists():
         folder.mkdir(parents=True, exist_ok=True)
         target.write_bytes(cover_jpeg)
+
+
+def set_genre(path: Path, genre: str) -> bool:
+    """Write the genre tag in place, touching nothing else. True if the file changed."""
+    try:
+        tags = ID3(path)
+    except ID3NoHeaderError:
+        return False
+    if [str(g) for g in tags.getall("TCON")] == [genre]:
+        return False
+    tags.setall("TCON", [TCON(encoding=3, text=genre)])
+    tags.save(path, v2_version=3)
+    return True

@@ -17,6 +17,7 @@ proposed.
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .db import Track
@@ -125,11 +126,30 @@ class Recommender:
                 log.debug("Genre lookup failed for %s", artist, exc_info=True)
                 job.done += 1
                 continue
-            genre = next((g for g in map(sources.broad_genre, tags) if g), None)
-            self.state.set_artist_genre(artist, genre or "other", tags)
+            self.state.set_artist_genre(artist, sources.genre_of_tags(tags), tags)
             job.done += 1
-        job.say("Genres done.")
+        # Earlier scans may hold genres from outside the list: fold them in from the saved tags.
+        for artist, genre, tags in self.state.artist_tags():
+            if genre not in sources.GENRES:
+                self.state.set_artist_genre(artist, sources.genre_of_tags(tags), tags)
+        tagged = self.tag_library(job)
+        job.say(f"Genres done. {tagged} song file(s) got a genre tag.")
         return len(todo)
+
+    def tag_library(self, job: Job | None = None) -> int:
+        """Write each artist's genre into the MP3 tags of the songs in the library."""
+        from . import library
+
+        genres = self.state.artist_genres()
+        changed = 0
+        for t in self.state.tracks(status="written"):
+            genre = genres.get(normalize(t.artist))
+            if genre and t.output_path and Path(t.output_path).exists():
+                if job:
+                    job.checkpoint()
+                if library.set_genre(Path(t.output_path), genre):
+                    changed += 1
+        return changed
 
     def genre_summary(self) -> list[dict]:
         """[{"genre", "artists", "songs"}], biggest first, for the genre buttons."""
@@ -142,7 +162,7 @@ class Recommender:
             row = out.setdefault(g, {"genre": g, "artists": 0, "songs": 0})
             row["artists"] += 1
             row["songs"] += len(songs)
-        return sorted(out.values(), key=lambda r: (r["genre"] == "other", -r["songs"]))
+        return sorted(out.values(), key=lambda r: (r["genre"] == sources.OTHER, -r["songs"]))
 
     # finding -----------------------------------------------------------------------------
 
