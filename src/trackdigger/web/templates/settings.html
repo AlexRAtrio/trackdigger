@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Settings · TrackDigger{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+{% if request.query_params.get("saved") %}<p class="notice">Saved.</p>{% endif %}
+<form method="post" action="/settings" class="panel">
+  <div class="fields">
+    <div style="grid-column: 1 / -1">
+      <label>Library folder (point your sync tool, e.g. Syncthing, at this folder)</label>
+      <input name="library_dir" value="{{ settings.library_dir }}" required>
+    </div>
+    <div>
+      <label>Browser for YouTube cookies (private playlists)</label>
+      <select name="cookies_browser">
+        {% for b in browsers %}<option value="{{ b }}" {{ 'selected' if b == settings.cookies_browser }}>{{ b or "none: public and unlisted only" }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label>Browser profile (optional, e.g. "Profile 1" for a second account)</label>
+      <input name="cookies_profile" value="{{ settings.cookies_profile }}">
+    </div>
+    <div>
+      <label>Write without review at this confidence (0–1)</label>
+      <input name="auto_approve" type="number" min="0" max="1" step="0.05" value="{{ settings.auto_approve }}">
+    </div>
+  </div>
+  <p><label style="display:inline"><input type="checkbox" name="premark_silence" value="true" {{ 'checked' if settings.premark_silence }}> Pre-mark silence at the start and end of songs</label></p>
+  <p><label style="display:inline"><input type="checkbox" name="premark_sponsorblock" value="true" {{ 'checked' if settings.premark_sponsorblock }}> Pre-mark non-music segments reported to SponsorBlock (applause, talking, intros)</label></p>
+  <button class="primary">Save</button>
+</form>
+<div class="panel muted">
+  <p><b>Private playlists:</b> TrackDigger reads cookies from the browser you choose at run time, through yt-dlp. Sign in to YouTube there with the account that owns the playlist. Nothing is stored by TrackDigger. Downloading breaks YouTube's terms of service, so consider using an account you don't mind losing.</p>
+  <p><b>Needs:</b> ffmpeg and Deno on your PATH. Run <code>trackdigger doctor</code> to check.</p>
+</div>
+{% endblock %}

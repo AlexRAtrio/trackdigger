@@ -1,0 +1,9 @@
+<div id="job" {% if job.running %}hx-get="/job" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
+  {% if job.running %}
+    <p><b>Running…</b> {% if job.total %}{{ job.done }} / {{ job.total }} songs{% endif %}</p>
+  {% elif job.finished_at %}
+    <p class="muted">Last run finished {{ job.finished_at }} UTC. {% if counts and counts.review %}<a href="/review">{{ counts.review }} to review →</a>{% endif %}</p>
+  {% endif %}
+  {% if job.lines %}<div class="log">{% for line in job.lines[-60:] %}{{ line }}
+{% endfor %}</div>{% endif %}
+</div>

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Review · TrackDigger{% endblock %}
+{% block content %}
+<h1>Review</h1>
+<p class="muted">Songs whose metadata match was below {{ (settings.auto_approve * 100)|int }}% wait here. Open one to fix its details, trim it, and write it to the library.</p>
+<div class="panel">
+  {% if tracks %}
+  <table>
+    <tr><th></th><th>Video</th><th>Best match</th><th>Confidence</th><th>Cuts</th></tr>
+    {% for t in tracks %}
+    {% set c = t.confidence or 0 %}
+    <tr>
+      <td>{% if t.cover_url %}<img class="thumb" src="{{ t.cover_url }}" alt="" loading="lazy">{% endif %}</td>
+      <td><a href="/track/{{ t.video_id }}">{{ t.yt_title }}</a><div class="muted">{{ t.yt_channel or "" }} · {{ t.duration|mmss }}</div></td>
+      <td>{{ t.artist or "?" }} - {{ t.title or "?" }}<div class="muted">{{ t.album or "no album" }}{% if t.year %} ({{ t.year }}){% endif %}</div></td>
+      <td><span class="conf {{ 'high' if c >= 0.85 else 'mid' if c >= 0.6 else 'low' }}">{{ (c * 100)|int }}%</span><div class="muted">{{ t.match_source or "no match" }}</div></td>
+      <td>{{ t.cuts|length }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">Nothing to review.</p>
+  {% endif %}
+</div>
+{% endblock %}

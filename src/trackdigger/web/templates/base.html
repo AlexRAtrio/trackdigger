@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}TrackDigger{% endblock %}</title>
+  <link rel="icon" href="/static/mark.png">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/vendor/htmx.min.js"></script>
+</head>
+<body>
+<header>
+  <img src="/static/mark.png" alt="">
+  <div class="brand">TRACK<span>DIGGER</span></div>
+  <nav>
+    {% set here = request.url.path %}
+    <a href="/" class="{{ 'active' if here == '/' }}">Playlists</a>
+    <a href="/review" class="{{ 'active' if here.startswith('/review') or here.startswith('/track') }}">Review{% if counts.review %}<span class="badge">{{ counts.review }}</span>{% endif %}</a>
+    <a href="/library" class="{{ 'active' if here == '/library' }}">Library</a>
+    <a href="/settings" class="{{ 'active' if here == '/settings' }}">Settings</a>
+  </nav>
+</header>
+<main>
+{% block content %}{% endblock %}
+</main>
+<footer>TrackDigger {{ version }} · metadata from MusicBrainz, Cover Art Archive, Deezer and iTunes · non-music segments from SponsorBlock · only copy what you have the right to</footer>
+</body>
+</html>

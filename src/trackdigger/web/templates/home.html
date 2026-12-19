@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Playlists</h1>
+
+<div class="stats">
+  <div class="stat"><b>{{ counts.written }}</b>in library</div>
+  <div class="stat"><b>{{ counts.review }}</b>to review</div>
+  <div class="stat"><b>{{ counts.new + counts.downloaded + counts.approved }}</b>in progress</div>
+  <div class="stat"><b>{{ counts.failed }}</b>failed</div>
+</div>
+
+<h2>Add a playlist</h2>
+<form class="panel row" method="post" action="/playlists">
+  <input class="grow" name="url" placeholder="https://www.youtube.com/playlist?list=…  (a single video URL works too)" required>
+  <button class="primary">Add</button>
+</form>
+{% if not settings.cookies_browser %}
+<p class="muted">Public and unlisted playlists work as they are. For private ones, pick the browser you're signed in with in <a href="/settings">Settings</a>.</p>
+{% endif %}
+
+<h2>Your playlists</h2>
+<div class="panel">
+  {% if playlists %}
+  <table>
+    <tr><th>Playlist</th><th>Last run</th><th></th></tr>
+    {% for p in playlists %}
+    <tr>
+      <td><a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.title or p.url }}</a></td>
+      <td class="muted">{{ p.last_run_at or "never" }}</td>
+      <td class="row">
+        <button class="small" hx-post="/run" hx-vals='{"playlist_id": {{ p.id }}}' hx-target="#job" hx-swap="outerHTML">Sync</button>
+        <form method="post" action="/playlists/{{ p.id }}/delete" onsubmit="return confirm('Stop syncing this playlist? Songs already in the library stay.')">
+          <button class="small danger">Remove</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  <p class="row" style="margin-top:1rem">
+    <button class="primary" hx-post="/run" hx-target="#job" hx-swap="outerHTML">Sync all</button>
+    <span class="muted">Only new songs are downloaded. Run it again whenever you add songs to a playlist.</span>
+  </p>
+  {% else %}
+  <p class="muted">No playlists yet.</p>
+  {% endif %}
+  {% include "_job.html" %}
+</div>
+
+{% if failed %}
+<h2>Failed</h2>
+<div class="panel">
+  <table>
+    {% for t in failed %}
+    <tr>
+      <td>{{ t.yt_title }}<div class="error">{{ t.error }}</div></td>
+      <td><form method="post" action="/track/{{ t.video_id }}/retry"><button class="small">Retry</button></form></td>
+    </tr>
+    {% endfor %}
+  </table>
+  <p class="muted">Failed songs are also retried automatically on the next sync.</p>
+</div>
+{% endif %}
+
+{% if removed %}
+<h2>No longer in any playlist</h2>
+<div class="panel">
+  <p class="muted">These were removed from their playlists. Their files are kept; delete them yourself if you don't want them.</p>
+  <ul>{% for t in removed %}<li>{{ t.artist or "?" }} - {{ t.title or t.yt_title }} <span class="muted">{{ t.output_path or "" }}</span></li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% endblock %}

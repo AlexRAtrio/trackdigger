@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}{{ t.title or t.yt_title }} · TrackDigger{% endblock %}
+{% block content %}
+<p><a href="/review">← Review</a></p>
+<h1>{{ t.yt_title }}</h1>
+<p class="muted">
+  <a href="{{ t.url }}" target="_blank" rel="noopener">YouTube</a> · {{ t.yt_channel or "" }} · {{ t.duration|mmss }} ·
+  status <b>{{ t.status }}</b>
+  {% if t.confidence is not none %} · match {{ (t.confidence * 100)|int }}% from {{ t.match_source or "?" }}{% endif %}
+</p>
+{% if t.error %}<p class="error">{{ t.error }}</p>{% endif %}
+
+<form method="post" id="track-form">
+  <input type="hidden" name="cuts" id="cuts">
+
+  <h2>Trim</h2>
+  <div class="panel">
+    {% if t.source_path %}
+    <div id="wave"></div>
+    <p class="row" style="margin-top:.6rem">
+      <button type="button" id="play">▶ Play</button>
+      <label style="display:inline"><input type="checkbox" id="skip-cuts" checked> skip cut parts while playing</label>
+      <span class="grow"></span>
+      <button type="button" id="cut-start" title="Cut from the start to the playhead">Cut up to here</button>
+      <button type="button" id="cut-end" title="Cut from the playhead to the end">Cut from here</button>
+      <button type="button" id="clear-cuts" class="danger">Clear cuts</button>
+    </p>
+    <p class="muted">Drag across the waveform to mark a part to remove. Drag a pink area's edges to adjust it, click it to hear it, double-click it to delete it.</p>
+    <ul class="cuts-list" id="cuts-list"></ul>
+    {% else %}
+    <p class="muted">The audio isn't downloaded yet. Run a sync first.</p>
+    {% endif %}
+  </div>
+
+  <h2>Details</h2>
+  <div class="panel row" style="align-items:flex-start">
+    {% if t.cover_url %}<img class="cover" src="{{ t.cover_url }}" alt="cover">{% else %}<div class="cover"></div>{% endif %}
+    <div class="grow fields">
+      <div><label>Artist</label><input name="artist" value="{{ t.artist or '' }}"></div>
+      <div><label>Title</label><input name="title" value="{{ t.title or '' }}"></div>
+      <div><label>Album (empty = Singles)</label><input name="album" value="{{ t.album or '' }}"></div>
+      <div><label>Album artist</label><input name="album_artist" value="{{ t.album_artist or '' }}"></div>
+      <div><label>Year</label><input name="year" value="{{ t.year or '' }}" inputmode="numeric"></div>
+      <div><label>Track #</label><input name="track_no" value="{{ t.track_no or '' }}" inputmode="numeric"></div>
+      <div style="grid-column: 1 / -1"><label>Cover image URL</label><input name="cover_url" value="{{ t.cover_url or '' }}"></div>
+    </div>
+  </div>
+  <p class="row">
+    <button class="primary" name="action" value="approve">{{ "Save and re-write file" if t.status == "written" else "Approve and write" }}</button>
+    <button name="action" value="save">Save</button>
+    <button name="action" value="research" title="Search the metadata services again using the artist and title above">Search again with these</button>
+    <span class="grow"></span>
+    <button name="action" value="skip" class="danger" formnovalidate>Skip this song</button>
+  </p>
+
+  {% if t.candidates %}
+  <h2>Other matches</h2>
+  <div class="panel">
+    <table class="candidates">
+      <tr><th></th><th>Artist - Title</th><th>Album</th><th>Year</th><th>#</th><th>Length</th><th>Source</th><th>Score</th><th></th></tr>
+      {% for c in t.candidates %}
+      <tr>
+        <td>{% if c.cover_url %}<img class="thumb" src="{{ c.cover_url }}" alt="" loading="lazy">{% endif %}</td>
+        <td>{{ c.artist }} - {{ c.title }}</td>
+        <td>{{ c.album or "" }}</td>
+        <td>{{ c.year or "" }}</td>
+        <td>{{ c.track_no or "" }}</td>
+        <td>{{ c.duration|mmss if c.duration else "" }}</td>
+        <td class="muted">{{ c.source }}</td>
+        <td>{{ (c.score * 100)|int }}%</td>
+        <td><button class="small" name="action" value="candidate" onclick="document.getElementById('candidate').value='{{ loop.index0 }}'">Use</button></td>
+      </tr>
+      {% endfor %}
+    </table>
+    <input type="hidden" name="candidate" id="candidate" value="">
+  </div>
+  {% endif %}
+</form>
+
+{% if t.source_path %}
+<script src="/static/vendor/wavesurfer.min.js"></script>
+<script src="/static/vendor/wavesurfer-regions.min.js"></script>
+<script>
+(() => {
+  const CUT = "rgba(236, 72, 153, 0.35)";
+  const initialCuts = {{ cuts_json|safe }};
+  const ws = WaveSurfer.create({
+    container: "#wave", height: 110, waveColor: "#7c3aed", progressColor: "#22d3ee",
+    cursorColor: "#fbbf24", url: "/audio/{{ t.video_id }}", normalize: true,
+  });
+  const regions = ws.registerPlugin(WaveSurfer.Regions.create());
+  const fmt = s => { const m = Math.floor(s / 60); return `${m}:${(s % 60).toFixed(1).padStart(4, "0")}`; };
+
+  function refresh() {
+    const cuts = regions.getRegions().map(r => [+r.start.toFixed(2), +r.end.toFixed(2)]).sort((a, b) => a[0] - b[0]);
+    document.getElementById("cuts").value = JSON.stringify(cuts);
+    const total = cuts.reduce((n, [a, b]) => n + (b - a), 0);
+    document.getElementById("cuts-list").innerHTML = cuts.length
+      ? cuts.map(([a, b]) => `<li>Remove ${fmt(a)} – ${fmt(b)} <span class="muted">(${(b - a).toFixed(1)} s)</span></li>`).join("") +
+        `<li class="muted">${total.toFixed(1)} s removed in total</li>`
+      : '<li class="muted">No cuts: the whole audio is kept.</li>';
+  }
+  function addCut(start, end) {
+    regions.addRegion({ start, end, color: CUT, drag: true, resize: true });
+  }
+
+  ws.on("decode", () => { initialCuts.forEach(([a, b]) => addCut(a, b)); refresh(); });
+  regions.enableDragSelection({ color: CUT });
+  regions.on("region-created", refresh);
+  regions.on("region-updated", refresh);
+  regions.on("region-removed", refresh);
+  regions.on("region-clicked", (r, e) => { e.stopPropagation(); r.play(); });
+  regions.on("region-double-clicked", (r, e) => { e.stopPropagation(); r.remove(); });
+
+  ws.on("timeupdate", t => {
+    if (!document.getElementById("skip-cuts").checked || !ws.isPlaying()) return;
+    for (const r of regions.getRegions()) {
+      if (t >= r.start && t < r.end - 0.05) { ws.setTime(r.end); break; }
+    }
+  });
+  const play = document.getElementById("play");
+  play.onclick = () => ws.playPause();
+  ws.on("play", () => play.textContent = "❚❚ Pause");
+  ws.on("pause", () => play.textContent = "▶ Play");
+  document.getElementById("cut-start").onclick = () => { const t = ws.getCurrentTime(); if (t > 0) addCut(0, t); };
+  document.getElementById("cut-end").onclick = () => { const t = ws.getCurrentTime(); const d = ws.getDuration(); if (t < d) addCut(t, d); };
+  document.getElementById("clear-cuts").onclick = () => { regions.clearRegions(); refresh(); };
+  document.getElementById("track-form").addEventListener("submit", refresh);
+  document.getElementById("cuts").value = JSON.stringify(initialCuts);
+})();
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Library · TrackDigger{% endblock %}
+{% block content %}
+<h1>Library</h1>
+<p class="muted">{{ tracks|length }} songs in <code>{{ settings.library }}</code>. Open any song to fix its tags or trims; saving re-writes the file.</p>
+<div class="panel">
+  <table>
+    <tr><th>Artist</th><th>Album</th><th>#</th><th>Title</th><th>File</th></tr>
+    {% for t in tracks %}
+    <tr>
+      <td>{{ t.album_artist or t.artist or "?" }}</td>
+      <td>{{ t.album or "Singles" }}{% if t.year %} <span class="muted">({{ t.year }})</span>{% endif %}</td>
+      <td class="muted">{{ t.track_no or "" }}</td>
+      <td><a href="/track/{{ t.video_id }}">{{ t.title }}</a></td>
+      <td class="muted" style="font-size:.75rem">{{ t.output_path.replace(settings.library|string, "")[1:] if t.output_path else "" }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% if skipped %}
+<h2>Skipped</h2>
+<div class="panel"><ul>{% for t in skipped %}<li><a href="/track/{{ t.video_id }}">{{ t.yt_title }}</a></li>{% endfor %}</ul></div>
+{% endif %}
+{% endblock %}

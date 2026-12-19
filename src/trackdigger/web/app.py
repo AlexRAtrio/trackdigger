@@ -1,0 +1,224 @@
+"""Local web UI: add playlists, run syncs, review matches and mark cuts on a waveform.
+
+It binds to 127.0.0.1 by default and has no accounts: it is meant to run on your own computer.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import webbrowser
+from pathlib import Path
+
+from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from .. import __version__
+from ..config import Settings, save_settings
+from ..pipeline import Engine
+
+HERE = Path(__file__).parent
+BROWSERS = ["", "chrome", "firefox", "safari", "edge", "brave", "chromium", "opera", "vivaldi"]
+
+
+def create_app(settings: Settings, engine: Engine | None = None) -> FastAPI:
+    app = FastAPI(title="TrackDigger", version=__version__, docs_url=None, redoc_url=None)
+    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+    templates = Jinja2Templates(directory=HERE / "templates")
+    templates.env.globals["version"] = __version__
+    templates.env.filters["mmss"] = _mmss
+    holder = {"engine": engine or Engine(settings)}
+
+    def eng() -> Engine:
+        return holder["engine"]
+
+    def page(request: Request, name: str, **ctx) -> HTMLResponse:
+        e = eng()
+        ctx.setdefault("counts", e.state.counts())
+        ctx.setdefault("job", e.job)
+        return templates.TemplateResponse(request, name, {"settings": e.settings, **ctx})
+
+    # dashboard -------------------------------------------------------------------------
+
+    @app.get("/", response_class=HTMLResponse)
+    def home(request: Request):
+        e = eng()
+        return page(
+            request,
+            "home.html",
+            playlists=e.state.playlists(),
+            removed=e.state.removed_from_playlists(),
+            failed=e.state.tracks(status="failed"),
+        )
+
+    @app.post("/playlists")
+    def add_playlist(url: str = Form(...)):
+        if url.strip():
+            eng().add_playlist(url)
+        return RedirectResponse("/", status_code=303)
+
+    @app.post("/playlists/{playlist_id}/delete")
+    def remove_playlist(playlist_id: int):
+        eng().state.remove_playlist(playlist_id)
+        return RedirectResponse("/", status_code=303)
+
+    @app.post("/run", response_class=HTMLResponse)
+    def run(request: Request, playlist_id: int | None = Form(None)):
+        e = eng()
+        if not e.job.running:
+            ids = [playlist_id] if playlist_id else None
+            e.job.running = True  # shown immediately; the thread replaces the job object
+            threading.Thread(target=_safe_run, args=(e, ids), daemon=True).start()
+        return templates.TemplateResponse(request, "_job.html", {"job": e.job})
+
+    @app.get("/job", response_class=HTMLResponse)
+    def job(request: Request):
+        e = eng()
+        return templates.TemplateResponse(
+            request, "_job.html", {"job": e.job, "counts": e.state.counts()}
+        )
+
+    # review and library ----------------------------------------------------------------
+
+    @app.get("/review", response_class=HTMLResponse)
+    def review(request: Request):
+        e = eng()
+        return page(request, "review.html", tracks=e.state.tracks(status=("review", "approved")))
+
+    @app.get("/library", response_class=HTMLResponse)
+    def library_view(request: Request):
+        e = eng()
+        tracks = sorted(
+            e.state.tracks(status="written"),
+            key=lambda t: (
+                (t.album_artist or t.artist or "").lower(),
+                t.album or "",
+                t.track_no or 0,
+                t.title or "",
+            ),
+        )
+        skipped = e.state.tracks(status="skipped")
+        return page(request, "library.html", tracks=tracks, skipped=skipped)
+
+    @app.get("/track/{video_id}", response_class=HTMLResponse)
+    def track_page(request: Request, video_id: str):
+        try:
+            t = eng().state.get(video_id)
+        except KeyError as err:
+            raise HTTPException(404) from err
+        return page(request, "track.html", t=t, cuts_json=json.dumps(t.cuts))
+
+    @app.post("/track/{video_id}")
+    async def track_save(request: Request, video_id: str):
+        form = await request.form()
+        action = form.get("action", "save")
+        e = eng()
+        fields = {
+            k: form.get(k)
+            for k in ("artist", "title", "album", "album_artist", "year", "track_no", "cover_url")
+            if k in form
+        }
+        cuts = json.loads(form.get("cuts") or "[]")
+        if action == "candidate":
+            e.update(video_id, candidate=int(form["candidate"]), cuts=cuts)
+        elif action == "research":
+            e.update(video_id, cuts=cuts)
+            e.rematch(video_id, form.get("artist"), form.get("title") or "")
+        elif action == "skip":
+            e.skip(video_id)
+            return RedirectResponse("/review", status_code=303)
+        else:
+            e.update(video_id, fields=fields, cuts=cuts)
+            if action == "approve":
+                t = e.approve(video_id)
+                if t.status == "written":
+                    return RedirectResponse(_next_review(e, video_id), status_code=303)
+        return RedirectResponse(f"/track/{video_id}", status_code=303)
+
+    @app.post("/track/{video_id}/retry")
+    def retry(video_id: str):
+        e = eng()
+        t = e.state.get(video_id)
+        t.status = "new"
+        e.state.save(t)
+        threading.Thread(target=e.process, args=(t,), daemon=True).start()
+        return RedirectResponse("/", status_code=303)
+
+    @app.get("/audio/{video_id}")
+    def audio_file(video_id: str):
+        t = eng().state.get(video_id)
+        if not t.source_path or not Path(t.source_path).exists():
+            raise HTTPException(404, "Audio not downloaded yet")
+        return FileResponse(t.source_path)
+
+    # settings --------------------------------------------------------------------------
+
+    @app.get("/settings", response_class=HTMLResponse)
+    def settings_page(request: Request):
+        return page(request, "settings.html", browsers=BROWSERS)
+
+    @app.post("/settings")
+    def settings_save(
+        library_dir: str = Form(...),
+        cookies_browser: str = Form(""),
+        cookies_profile: str = Form(""),
+        auto_approve: float = Form(0.85),
+        premark_silence: bool = Form(False),
+        premark_sponsorblock: bool = Form(False),
+    ):
+        e = eng()
+        if e.job.running:
+            raise HTTPException(409, "Wait for the current run to finish")
+        s = e.settings
+        library_changed = Path(library_dir).expanduser() != s.library
+        s.library_dir = library_dir.strip()
+        s.cookies_browser = cookies_browser.strip()
+        s.cookies_profile = cookies_profile.strip()
+        s.auto_approve = min(max(auto_approve, 0.0), 1.0)
+        s.premark_silence = premark_silence
+        s.premark_sponsorblock = premark_sponsorblock
+        save_settings(s)
+        if library_changed:
+            e.state.close()
+            holder["engine"] = Engine(s)
+        return RedirectResponse("/settings?saved=1", status_code=303)
+
+    return app
+
+
+def _safe_run(engine: Engine, ids: list[int] | None) -> None:
+    try:
+        engine.run(ids)
+    except RuntimeError as e:
+        engine.job.say(str(e))
+        engine.job.running = False
+
+
+def _next_review(engine: Engine, current: str) -> str:
+    for t in engine.state.tracks(status="review"):
+        if t.video_id != current:
+            return f"/track/{t.video_id}"
+    return "/review"
+
+
+def _mmss(seconds: float | None) -> str:
+    if seconds is None:
+        return "?"
+    m, s = divmod(int(round(seconds)), 60)
+    h, m = divmod(m, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def serve(
+    settings: Settings, host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True
+) -> None:
+    import uvicorn
+
+    app = create_app(settings)
+    url = f"http://{host}:{port}"
+    print(f"TrackDigger is running at {url}  (Ctrl+C to stop)")
+    if open_browser:
+        threading.Timer(1.0, webbrowser.open, args=(url,)).start()
+    uvicorn.run(app, host=host, port=port, log_level="warning")
