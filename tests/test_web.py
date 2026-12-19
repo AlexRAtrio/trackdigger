@@ -185,3 +185,10 @@ def test_genre_per_song_filter_and_various_artists_albums(client, engine, backen
     engine.state.save(tt)
     page = client.get("/library").text
     assert 'class="sub" data-artist="Various Artists" data-album="Jazz Mix"' in page
+
+
+def test_recommendations_page_reloads_itself_while_signing_in(client, engine):
+    engine.auth.logging_in = True
+    assert "location.reload()" in client.get("/recommendations").text
+    engine.auth.logging_in = False
+    assert "location.reload()" not in client.get("/recommendations").text

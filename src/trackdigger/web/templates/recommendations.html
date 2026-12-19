@@ -15,6 +15,7 @@
       {% if yt_connected %}<b class="conf high">connected</b>
         <form method="post" action="/recommendations/disconnect" style="display:inline"><button class="small">Disconnect</button></form>
       {% elif yt_logging_in %}<b class="conf mid">waiting for you to sign in in the other tab…</b>
+        <script>setTimeout(() => location.reload(), 2000);</script>
       {% elif yt_configured %}<form method="post" action="/recommendations/connect" style="display:inline"><button class="small primary">Connect YouTube</button></form>
       {% else %}<b class="conf low">no Google credentials found</b>
         <div class="muted" style="font-size:.8rem">Save the JSON you download from Google Cloud as <code>.credentials</code> in the folder where you run <code>trackdigger</code>, or in <code>{{ yt_credential_paths[-1] }}</code>. Steps: <code>docs/recommendations.md</code>.</div>{% endif %}
