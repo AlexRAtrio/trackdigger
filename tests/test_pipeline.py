@@ -112,3 +112,57 @@ def test_rematch_with_corrected_names(engine, settings):
     engine.run()
     t = engine.rematch("vid00000002", "Mariya Takeuchi", "Plastic Love")
     assert t.album == "Variety"
+
+
+def test_pause_holds_the_run_until_resumed(engine, backend):
+    import threading
+    import time
+
+    from trackdigger.pipeline import Job
+
+    engine.add_playlist(URL)
+    job = Job(running=True)
+    job.pause()
+    worker = threading.Thread(target=engine.run, kwargs={"job": job})
+    worker.start()
+    time.sleep(0.6)
+    assert backend.downloads == []
+    assert job.paused
+    job.resume()
+    worker.join(30)
+    assert sorted(backend.downloads) == ["vid00000001", "vid00000002"]
+
+
+def test_stop_keeps_progress_and_the_next_run_continues(engine, backend):
+    original = backend.download_audio
+
+    def stop_on_second(video_id, *a, **k):
+        if len(backend.downloads) == 1:
+            engine.job.stop()
+        return original(video_id, *a, **k)
+
+    backend.download_audio = stop_on_second
+    engine.add_playlist(URL)
+    job = engine.run()
+    assert "Stopped." in job.lines
+    assert engine.state.get("vid00000001").status == "written"
+    assert engine.state.get("vid00000002").status == "new"
+
+    backend.download_audio = original
+    engine.run()
+    assert engine.state.get("vid00000002").status in ("written", "review")
+
+
+def test_a_setup_problem_stops_the_run_once(engine, backend):
+    from trackdigger.youtube import SOLVER_HINT, EnvironmentProblem
+
+    def broken(video_id, *a, **k):
+        backend.downloads.append(video_id)
+        raise EnvironmentProblem(SOLVER_HINT)
+
+    backend.download_audio = broken
+    engine.add_playlist(URL)
+    job = engine.run()
+    assert len(backend.downloads) == 1
+    assert any("Run stopped" in line and "Deno" in line for line in job.lines)
+    assert engine.state.get("vid00000001").error == SOLVER_HINT

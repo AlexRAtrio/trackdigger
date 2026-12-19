@@ -37,11 +37,12 @@ TrackDigger needs **Python 3.11+**, **ffmpeg**, and **Deno** (which yt-dlp needs
 | Deno | `brew install deno` | `winget install DenoLand.Deno` |
 | TrackDigger | `pipx install trackdigger` or `uv tool install trackdigger` | same |
 
-Until the first release, install from the repository:
+Until the first release, install from the repository (to update later, run the same command with
+`--reinstall`):
 
 ```sh
 uv tool install git+https://github.com/AlexRAtrio/trackdigger
-trackdigger doctor   # checks that ffmpeg, Deno and yt-dlp are ready
+trackdigger doctor   # checks ffmpeg, Deno, yt-dlp and its YouTube challenge solver
 ```
 
 ## Use
@@ -54,6 +55,9 @@ trackdigger          # opens the UI at http://127.0.0.1:8765
 2. In **Playlists**, paste a playlist link and press **Sync all**.
 3. Confident matches go straight into the library. The rest show up under **Review**, where you can
    pick another match, edit tags, trim the audio and write the file.
+
+You can **pause**, **resume** or **stop** a run from the Playlists page; in the terminal, Ctrl+C
+stops cleanly. Songs already filed stay filed, and the next sync carries on from where it stopped.
 
 Everything works from the command line too:
 

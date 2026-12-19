@@ -5,6 +5,7 @@ It binds to 127.0.0.1 by default and has no accounts: it is meant to run on your
 
 from __future__ import annotations
 
+import contextlib
 import json
 import threading
 import webbrowser
@@ -17,7 +18,7 @@ from fastapi.templating import Jinja2Templates
 
 from .. import __version__
 from ..config import Settings, save_settings
-from ..pipeline import Engine
+from ..pipeline import Engine, Job
 
 HERE = Path(__file__).parent
 BROWSERS = ["", "chrome", "firefox", "safari", "edge", "brave", "chromium", "opera", "vivaldi"]
@@ -69,9 +70,24 @@ def create_app(settings: Settings, engine: Engine | None = None) -> FastAPI:
         e = eng()
         if not e.job.running:
             ids = [playlist_id] if playlist_id else None
-            e.job.running = True  # shown immediately; the thread replaces the job object
-            threading.Thread(target=_safe_run, args=(e, ids), daemon=True).start()
+            job = e.job = Job(running=True)  # visible (and pausable) before the thread starts
+            threading.Thread(target=_safe_run, args=(e, ids, job), daemon=True).start()
         return templates.TemplateResponse(request, "_job.html", {"job": e.job})
+
+    @app.post("/job/{action}", response_class=HTMLResponse)
+    def job_control(request: Request, action: str):
+        e = eng()
+        if action == "pause":
+            e.job.pause()
+        elif action == "resume":
+            e.job.resume()
+        elif action == "stop":
+            e.job.stop()
+        else:
+            raise HTTPException(404)
+        return templates.TemplateResponse(
+            request, "_job.html", {"job": e.job, "counts": e.state.counts()}
+        )
 
     @app.get("/job", response_class=HTMLResponse)
     def job(request: Request):
@@ -143,7 +159,7 @@ def create_app(settings: Settings, engine: Engine | None = None) -> FastAPI:
         t = e.state.get(video_id)
         t.status = "new"
         e.state.save(t)
-        threading.Thread(target=e.process, args=(t,), daemon=True).start()
+        threading.Thread(target=_safe_process, args=(e, t), daemon=True).start()
         return RedirectResponse("/", status_code=303)
 
     @app.get("/audio/{video_id}")
@@ -188,12 +204,17 @@ def create_app(settings: Settings, engine: Engine | None = None) -> FastAPI:
     return app
 
 
-def _safe_run(engine: Engine, ids: list[int] | None) -> None:
+def _safe_run(engine: Engine, ids: list[int] | None, job: Job) -> None:
     try:
-        engine.run(ids)
+        engine.run(ids, job=job)
     except RuntimeError as e:
         engine.job.say(str(e))
         engine.job.running = False
+
+
+def _safe_process(engine: Engine, track) -> None:
+    with contextlib.suppress(Exception):  # the error is recorded on the track
+        engine.process(track)
 
 
 def _next_review(engine: Engine, current: str) -> str:

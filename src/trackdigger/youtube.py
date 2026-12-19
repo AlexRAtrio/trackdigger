@@ -6,6 +6,7 @@ site goes through yt-dlp's public API.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +20,24 @@ class DownloadError(RuntimeError):
     pass
 
 
+class EnvironmentProblem(DownloadError):
+    """A problem with the local setup (not with one video): stop the run instead of failing
+    every song in turn."""
+
+
+class Cancelled(DownloadError):
+    pass
+
+
+class _QuietLogger:
+    """yt-dlp prints errors itself; we report them our own way instead."""
+
+    def debug(self, msg: str) -> None:
+        pass
+
+    info = warning = error = debug
+
+
 def cookies_option(spec: str | None) -> dict:
     """Turn "chrome" or "chrome:Profile 1" into yt-dlp's cookiesfrombrowser option."""
     if not spec:
@@ -28,7 +47,13 @@ def cookies_option(spec: str | None) -> dict:
 
 
 def _base_opts(cookies: str | None) -> dict:
-    return {"quiet": True, "no_warnings": True, "noprogress": True, **cookies_option(cookies)}
+    return {
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+        "logger": _QuietLogger(),
+        **cookies_option(cookies),
+    }
 
 
 @dataclass
@@ -91,7 +116,12 @@ class Download:
         }
 
 
-def download_audio(video_id: str, dest_dir: Path, cookies: str | None = None) -> Download:
+def download_audio(
+    video_id: str,
+    dest_dir: Path,
+    cookies: str | None = None,
+    progress: Callable[[dict], None] | None = None,
+) -> Download:
     """Download the best audio stream as-is into dest_dir/<id>.<ext>. MP3 encoding happens later,
     once cuts are known, so the original can be re-rendered without downloading again."""
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -102,13 +132,21 @@ def download_audio(video_id: str, dest_dir: Path, cookies: str | None = None) ->
         "overwrites": False,
         "continuedl": True,
     }
+    if progress:
+        # The hook may block (pause) or raise DownloadCancelled (stop).
+        opts["progress_hooks"] = [progress]
     url = f"https://www.youtube.com/watch?v={video_id}"
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=True)
             path = Path(ydl.prepare_filename(info))
+    except yt_dlp.utils.DownloadCancelled as e:
+        raise Cancelled("Stopped") from e
     except yt_dlp.utils.DownloadError as e:
-        raise DownloadError(_friendly(str(e))) from e
+        message = _friendly(str(e))
+        if "Requested format is not available" in message:
+            raise EnvironmentProblem(SOLVER_HINT) from e
+        raise DownloadError(message) from e
     if not path.exists():
         raise DownloadError(f"yt-dlp reported success but {path.name} is missing")
     keep = (
@@ -157,6 +195,15 @@ def sponsorblock_segments(
     if r.status_code != 200:  # 404 means "no segments"
         return []
     return [list(map(float, s["segment"])) for s in r.json() if s.get("segment")]
+
+
+SOLVER_HINT = (
+    "YouTube offered no audio formats. This almost always means yt-dlp can't solve YouTube's "
+    "player challenge: it needs Deno (brew install deno / winget install DenoLand.Deno) and the "
+    "yt-dlp-ejs package. Run `trackdigger doctor` to check, and reinstall TrackDigger with "
+    "`uv tool install --reinstall git+https://github.com/AlexRAtrio/trackdigger` if yt-dlp-ejs "
+    "is missing. If both are present, update yt-dlp: `uv tool upgrade trackdigger`."
+)
 
 
 def _friendly(message: str) -> str:

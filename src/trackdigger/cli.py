@@ -33,8 +33,23 @@ def cmd_add(args, settings: Settings) -> int:
 
 
 def cmd_sync(args, settings: Settings) -> int:
+    import signal
+    import threading
+
     engine = _engine(settings)
-    engine.run(args.playlist or None, on_line=print)
+    worker = threading.Thread(
+        target=engine.run, args=(args.playlist or None,), kwargs={"on_line": print}
+    )
+
+    def stop(*_):
+        print("\nStopping after the current step (Ctrl+C again to force quit)…")
+        engine.job.stop()
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+
+    signal.signal(signal.SIGINT, stop)
+    worker.start()
+    while worker.is_alive():
+        worker.join(0.2)
     review = engine.state.counts()["review"]
     if review:
         print(f"\n{review} song(s) need a quick review: run `trackdigger` to open the UI.")
@@ -73,6 +88,16 @@ def cmd_doctor(args, settings: Settings) -> int:
     ok = True
     print(f"trackdigger {__version__}")
     print(f"yt-dlp {yt_dlp.version.__version__}")
+    try:
+        import yt_dlp_ejs  # noqa: F401
+
+        print("yt-dlp-ejs: installed (solves YouTube's player challenge)")
+    except ImportError:
+        ok = False
+        print(
+            "yt-dlp-ejs: MISSING  -> reinstall: uv tool install --reinstall "
+            "git+https://github.com/AlexRAtrio/trackdigger"
+        )
     for tool, hint in (
         ("ffmpeg", "macOS: brew install ffmpeg | Windows: winget install ffmpeg"),
         (

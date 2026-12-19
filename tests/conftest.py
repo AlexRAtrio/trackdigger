@@ -84,7 +84,16 @@ class FakeBackend:
     def list_playlist(self, url, cookies=None):
         return PlaylistListing(title=f"Playlist {url[-1]}", entries=list(self.playlists[url]))
 
-    def download_audio(self, video_id, dest_dir, cookies=None):
+    def download_audio(self, video_id, dest_dir, cookies=None, progress=None):
+        if progress:
+            import yt_dlp
+
+            from trackdigger.youtube import Cancelled
+
+            try:
+                progress({"status": "downloading", "downloaded_bytes": 0})
+            except yt_dlp.utils.DownloadCancelled as e:
+                raise Cancelled("Stopped") from e
         self.downloads.append(video_id)
         path = make_tone(Path(dest_dir) / f"{video_id}.m4a", 6.0, lead_silence=self.lead_silence)
         entry = next(e for es in self.playlists.values() for e in es if e["id"] == video_id)

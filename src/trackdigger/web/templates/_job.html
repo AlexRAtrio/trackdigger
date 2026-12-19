@@ -1,6 +1,18 @@
 <div id="job" {% if job.running %}hx-get="/job" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
   {% if job.running %}
-    <p><b>Running…</b> {% if job.total %}{{ job.done }} / {{ job.total }} songs{% endif %}</p>
+    <p class="row">
+      <b>{{ "Paused" if job.paused else "Stopping…" if job.stop_requested else "Running…" }}</b>
+      {% if job.total %}<span>{{ job.done }} / {{ job.total }} songs</span>{% endif %}
+      <span class="grow"></span>
+      {% if not job.stop_requested %}
+        {% if job.paused %}
+          <button class="small primary" hx-post="/job/resume" hx-target="#job" hx-swap="outerHTML">▶ Resume</button>
+        {% else %}
+          <button class="small" hx-post="/job/pause" hx-target="#job" hx-swap="outerHTML">❚❚ Pause</button>
+        {% endif %}
+        <button class="small danger" hx-post="/job/stop" hx-target="#job" hx-swap="outerHTML" title="Stop after saving progress; the next sync continues where this one stopped">■ Stop</button>
+      {% endif %}
+    </p>
   {% elif job.finished_at %}
     <p class="muted">Last run finished {{ job.finished_at }} UTC. {% if counts and counts.review %}<a href="/review">{{ counts.review }} to review →</a>{% endif %}</p>
   {% endif %}

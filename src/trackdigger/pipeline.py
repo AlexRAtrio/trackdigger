@@ -40,11 +40,56 @@ class Job:
     lines: list[str] = field(default_factory=list)
     started_at: str | None = None
     finished_at: str | None = None
+    stop_requested: bool = False
+    # Set while the job may run; cleared to pause. Checked between songs and during downloads.
+    _go: threading.Event = field(default_factory=threading.Event, repr=False)
+
+    def __post_init__(self) -> None:
+        self._go.set()
+
+    @property
+    def paused(self) -> bool:
+        return self.running and not self._go.is_set()
 
     def say(self, msg: str) -> None:
         log.info(msg)
         self.lines.append(msg)
         del self.lines[:-200]
+
+    def pause(self) -> None:
+        if self.running and self._go.is_set():
+            self._go.clear()
+            self.say("Paused. The current download is on hold until you resume.")
+
+    def resume(self) -> None:
+        if not self._go.is_set():
+            self._go.set()
+            self.say("Resumed.")
+
+    def stop(self) -> None:
+        if self.running and not self.stop_requested:
+            self.stop_requested = True
+            self._go.set()
+            self.say("Stopping… Everything finished so far is kept; the next sync continues.")
+
+    def checkpoint(self) -> None:
+        """Block while paused; raise Stopped if a stop was requested."""
+        self._go.wait()
+        if self.stop_requested:
+            raise Stopped()
+
+    def download_hook(self, status: dict) -> None:
+        """yt-dlp progress hook: hold a download while paused, abort it on stop."""
+        import yt_dlp
+
+        while not self._go.wait(0.5):
+            pass
+        if self.stop_requested:
+            raise yt_dlp.utils.DownloadCancelled("Stopped by user")
+
+
+class Stopped(Exception):
+    pass
 
 
 class Engine:
@@ -73,11 +118,13 @@ class Engine:
         self,
         playlist_ids: list[int] | None = None,
         on_line: Callable[[str], None] | None = None,
+        job: Job | None = None,
     ) -> Job:
         """Sync playlists (all by default). Only one run at a time."""
         if not self._run_lock.acquire(blocking=False):
             raise RuntimeError("A run is already in progress")
-        job = self.job = Job(label="Sync", running=True, started_at=now())
+        job = self.job = job or Job()
+        job.label, job.running, job.started_at = "Sync", True, now()
         if on_line:
             original = job.say
 
@@ -90,9 +137,14 @@ class Engine:
             ids = playlist_ids or [p.id for p in self.state.playlists()]
             if not ids:
                 job.say("No playlists yet. Add one first.")
-            for pid in ids:
-                self._sync_playlist(pid, job)
-            self._write_approved(job)
+            try:
+                for pid in ids:
+                    self._sync_playlist(pid, job)
+                self._write_approved(job)
+            except Stopped:
+                job.say("Stopped.")
+            except yt.EnvironmentProblem as e:
+                job.say(f"Run stopped: {e}")
             c = self.state.counts()
             job.say(
                 f"Done. {c['written']} in library, {c['review']} waiting for review, "
@@ -121,7 +173,10 @@ class Engine:
         todo = self.state.tracks(status=PENDING, playlist_id=playlist_id)
         job.total += len(todo)
         for track in todo:
-            self.process(track, job)
+            job.checkpoint()
+            track = self.process(track, job)
+            if track.status == "approved":  # file it right away, so a stop keeps it
+                self.write(track, job)
             job.done += 1
 
     def process(self, track: Track, job: Job | None = None) -> Track:
@@ -133,7 +188,10 @@ class Engine:
             if not src or not src.exists():
                 job.say(f"Downloading {track.yt_title}")
                 dl = self.backend.download_audio(
-                    track.video_id, self.cache_dir, self.settings.cookies_spec()
+                    track.video_id,
+                    self.cache_dir,
+                    self.settings.cookies_spec(),
+                    progress=job.download_hook,
                 )
                 track.source_path = str(dl.path)
                 track.duration = dl.info.get("duration") or track.duration
@@ -152,8 +210,17 @@ class Engine:
                 f"[{track.match_source or 'no match'}, {int((track.confidence or 0) * 100)}%"
                 f"{'' if ok else ', needs review'}]"
             )
+        except yt.Cancelled:
+            # Stopped mid-download: leave the song as it was, the next run picks it up.
+            raise Stopped() from None
+        except yt.EnvironmentProblem as e:
+            # A setup problem would fail every song: record it once and stop the run.
+            track.status = "failed"
+            track.error = str(e)
+            self.state.save(track)
+            raise
         except Exception as e:  # keep going: one bad video must not stop the run
-            log.exception("Failed on %s", track.video_id)
+            log.debug("Failed on %s", track.video_id, exc_info=True)
             track.status = "failed"
             track.error = str(e)
             job.say(f"  Failed: {track.yt_title}: {e}")
@@ -201,6 +268,7 @@ class Engine:
 
     def _write_approved(self, job: Job) -> None:
         for track in self.state.tracks(status="approved"):
+            job.checkpoint()
             self.write(track, job)
 
     def write(self, track: Track, job: Job | None = None) -> Track:
@@ -250,7 +318,7 @@ class Engine:
             track.status = "failed"
             track.error = str(e)
         except Exception as e:
-            log.exception("Could not write %s", track.video_id)
+            log.debug("Could not write %s", track.video_id, exc_info=True)
             track.status = "failed"
             track.error = str(e)
             job.say(f"  Could not write {track.yt_title}: {e}")
