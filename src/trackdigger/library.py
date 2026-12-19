@@ -35,6 +35,50 @@ def safe_name(text: str | None, fallback: str = "Unknown", max_len: int = 120) -
     return text
 
 
+_EDITION = re.compile(
+    r"\s*[\(\[][^\)\]]*\b(?:deluxe|expanded|remaster(?:ed)?|anniversary|special|bonus|"
+    r"edition|version|reissue|collector'?s|super)\b[^\)\]]*[\)\]]",
+    re.IGNORECASE,
+)
+_ALBUM_FEAT = re.compile(
+    r"\s*[\(\[]\s*(?:feat\.?|ft\.?|featuring|with)\s[^\)\]]*[\)\]]", re.IGNORECASE
+)
+_KIND_SUFFIX = re.compile(r"\s+-\s+(single|ep)\s*$", re.IGNORECASE)
+
+
+def canonical_album(name: str | None) -> tuple[str | None, str | None]:
+    """'Mainstream (Deluxe Edition)' -> ('Mainstream', None); 'Oroscopo (feat. X) - Single' ->
+    ('Oroscopo', 'single'). Editions of one album share a folder and a tag."""
+    if not name:
+        return None, None
+    kind = None
+    m = _KIND_SUFFIX.search(name)
+    if m:
+        kind = m.group(1).lower()
+        name = name[: m.start()]
+    name = _ALBUM_FEAT.sub("", name)
+    previous = None
+    while previous != name:
+        previous = name
+        name = _EDITION.sub("", name)
+    name = re.sub(r"\s*\+\s*$", "", name).strip(" -")
+    return (name or None), kind
+
+
+def album_key(artist: str | None, album: str | None) -> tuple[str, str]:
+    from .titles import normalize
+
+    return normalize(artist), normalize(canonical_album(album)[0])
+
+
+def read_cover(path: Path) -> bytes | None:
+    try:
+        frames = ID3(path).getall("APIC")
+    except Exception:
+        return None
+    return frames[0].data if frames else None
+
+
 def album_dir(
     library: Path,
     artist: str | None,
@@ -58,7 +102,18 @@ def track_path(
     year: int | None,
     track_no: int | None,
     album_artist: str | None = None,
+    in_album_folder: bool = True,
 ) -> Path:
+    """Where a song goes. Songs outside an album folder go to Artist/Singles; their album tag
+    still names the album."""
+    if not in_album_folder or not album:
+        # Singles live under the song's own artist, even when the album is by someone else.
+        return (
+            library
+            / safe_name(artist or album_artist, UNKNOWN_ARTIST)
+            / SINGLES
+            / (f"{safe_name(title)}.mp3")
+        )
     folder = album_dir(library, artist, album, year, album_artist)
     stem = safe_name(title)
     if album and track_no:

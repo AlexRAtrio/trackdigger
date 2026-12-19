@@ -10,6 +10,7 @@ continues where it left off, touching only new or unfinished songs.
 from __future__ import annotations
 
 import logging
+import os
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -142,6 +143,8 @@ class Engine:
                 for pid in ids:
                     self._sync_playlist(pid, job)
                 self._write_approved(job)
+                if self.regroup(job):
+                    job.say("Re-organised album folders.")
             except Stopped:
                 job.say("Stopped.")
             except yt.EnvironmentProblem as e:
@@ -247,7 +250,9 @@ class Engine:
     def _apply_candidate(track: Track, c: Candidate) -> None:
         track.artist = c.artist or track.artist
         track.title = c.title or track.title
-        track.album = c.album
+        album, kind = library.canonical_album(c.album)
+        track.album = album
+        track.release_type = c.release_type or kind
         track.album_artist = c.album_artist
         track.year = c.year
         track.track_no = c.track_no
@@ -344,6 +349,7 @@ class Engine:
             if not src.exists():
                 raise FileNotFoundError("The downloaded audio is missing; it will be re-downloaded")
             title = track.title or track.yt_title
+            in_folder, track.album, track.year = self._placement(track)
             dest = library.track_path(
                 self.library,
                 artist=track.artist,
@@ -352,6 +358,7 @@ class Engine:
                 year=track.year,
                 track_no=track.track_no,
                 album_artist=track.album_artist,
+                in_album_folder=in_folder,
             )
             dest = library.unique_path(dest, track.video_id)
             audio.render_mp3(src, dest, track.cuts, self.settings.mp3_quality)
@@ -367,7 +374,7 @@ class Engine:
                 cover_jpeg=cover,
                 video_id=track.video_id,
             )
-            if track.album:
+            if in_folder:
                 library.write_folder_cover(dest.parent, cover)
             old = Path(track.output_path) if track.output_path else None
             moved = old and old != dest and old.exists()
@@ -388,6 +395,99 @@ class Engine:
             track.error = str(e)
             job.say(f"  Could not write {track.yt_title}: {e}")
         return self.state.save(track)
+
+    # album grouping ---------------------------------------------------------------------
+
+    @staticmethod
+    def _is_single(t: Track) -> bool:
+        from .titles import normalize
+
+        if t.release_type == "single" or library.canonical_album(t.album)[1] == "single":
+            return True
+        # A "single" whose album is just the song's own title (Deezer and iTunes do this).
+        return bool(t.album) and normalize(t.album) == normalize(t.title or t.yt_title)
+
+    def _groups(self, extra: Track | None = None) -> dict[tuple[str, str], list[Track]]:
+        """Songs in (or about to enter) the library, grouped by album artist + album."""
+        tracks = {t.video_id: t for t in self.state.tracks(status=("written", "approved"))}
+        if extra is not None:
+            tracks[extra.video_id] = extra
+        groups: dict[tuple[str, str], list[Track]] = {}
+        for t in tracks.values():
+            if t.album and not self._is_single(t):
+                key = library.album_key(t.album_artist or t.artist, t.album)
+                groups.setdefault(key, []).append(t)
+        return groups
+
+    def _placement(
+        self, track: Track, groups: dict | None = None
+    ) -> tuple[bool, str | None, int | None]:
+        """(own album folder?, shared album name, shared year) for a track.
+
+        Editions of an album share one name and the earliest year. An album gets a folder once
+        min_album_songs of its songs are in the library; until then its songs sit in Singles.
+        """
+        if not track.album or self._is_single(track):
+            return False, track.album, track.year
+        groups = groups if groups is not None else self._groups(extra=track)
+        key = library.album_key(track.album_artist or track.artist, track.album)
+        members = sorted(groups.get(key, [track]), key=lambda t: (t.added_at, t.video_id))
+        name = library.canonical_album(members[0].album)[0] or track.album
+        year = min((m.year for m in members if m.year), default=track.year)
+        return len(members) >= self.settings.min_album_songs, name, year
+
+    def regroup(self, job: Job | None = None) -> int:
+        """Move filed songs to where the grouping rules now put them (e.g. a second song from an
+        album arrived, so both move from Singles into the album's folder). Re-tags only what
+        changed and never re-encodes audio."""
+        job = job or Job()
+        groups = self._groups()
+        moved = 0
+        for t in self.state.tracks(status="written"):
+            old = Path(t.output_path) if t.output_path else None
+            if not old or not old.exists():
+                continue
+            in_folder, album, year = self._placement(t, groups)
+            dest = library.track_path(
+                self.library,
+                artist=t.artist,
+                title=t.title or t.yt_title,
+                album=album,
+                year=year,
+                track_no=t.track_no,
+                album_artist=t.album_artist,
+                in_album_folder=in_folder,
+            )
+            if dest == old and album == t.album and year == t.year:
+                continue
+            cover = library.read_cover(old)
+            if dest != old:
+                dest = library.unique_path(dest, t.video_id)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(old, dest)
+            t.album, t.year = album, year
+            library.write_tags(
+                dest,
+                artist=t.artist,
+                title=t.title or t.yt_title,
+                album=t.album,
+                album_artist=t.album_artist,
+                year=t.year,
+                track_no=t.track_no,
+                cover_jpeg=cover,
+                video_id=t.video_id,
+            )
+            if in_folder:
+                library.write_folder_cover(dest.parent, cover)
+            if dest != old:
+                _prune_empty(old.parent, self.library)
+                job.say(
+                    f"  Moved {old.relative_to(self.library)} -> {dest.relative_to(self.library)}"
+                )
+                moved += 1
+            t.output_path = str(dest)
+            self.state.save(t)
+        return moved
 
     def _cover(self, track: Track) -> bytes | None:
         urls = [track.cover_url] if track.cover_url else []

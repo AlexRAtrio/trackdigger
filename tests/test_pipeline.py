@@ -7,7 +7,8 @@ from trackdigger import audio, library
 URL = "https://yt.test/list=A"
 
 
-def test_first_run_files_confident_songs_and_queues_the_rest(engine, backend):
+def test_first_run_files_confident_songs_and_queues_the_rest(engine, backend, settings):
+    settings.min_album_songs = 1
     engine.add_playlist(URL)
     engine.run()
 
@@ -47,6 +48,7 @@ def test_rerun_only_processes_the_new_song(engine, backend):
 
 def test_review_edit_trim_and_approve(engine, backend, settings):
     settings.auto_approve = 1.01  # force everything into review
+    settings.min_album_songs = 1
     engine.add_playlist(URL)
     engine.run()
     t = engine.state.get("vid00000002")
@@ -216,3 +218,86 @@ def test_a_setup_problem_stops_the_run_once(engine, backend):
     assert len(backend.downloads) == 1
     assert any("Run stopped" in line and "Deno" in line for line in job.lines)
     assert engine.state.get("vid00000001").error == SOLVER_HINT
+
+
+def test_album_editions_share_a_folder_once_two_songs_arrive(engine, backend, settings):
+    settings.auto_approve = 1.01
+    engine.add_playlist(URL)
+    engine.run()
+    a, b = "vid00000001", "vid00000002"
+    engine.update(
+        a,
+        fields={
+            "artist": "Band",
+            "album_artist": "",
+            "title": "One",
+            "album": "Mainstream",
+            "year": "2015",
+            "track_no": "1",
+        },
+    )
+    t = engine.approve(a)
+    # Only one song from the album so far: it waits in Singles, album tag intact.
+    assert Path(t.output_path) == engine.library / "Band" / "Singles" / "One.mp3"
+    assert str(ID3(t.output_path)["TALB"]) == "Mainstream"
+
+    engine.update(
+        b,
+        fields={
+            "artist": "Band",
+            "album_artist": "",
+            "title": "Two",
+            "album": "Mainstream (Deluxe Edition)",
+            "year": "2016",
+            "track_no": "2",
+        },
+    )
+    t2 = engine.approve(b)
+    album_dir = engine.library / "Band" / "Mainstream (2015)"
+    assert Path(t2.output_path) == album_dir / "02 - Two.mp3"
+    assert str(ID3(t2.output_path)["TALB"]) == "Mainstream"
+
+    # The next run's tidy-up moves the first song in beside it.
+    engine.regroup()
+    t = engine.state.get(a)
+    assert Path(t.output_path) == album_dir / "01 - One.mp3"
+    assert (album_dir / "cover.jpg").exists()
+    assert library.read_cover(album_dir / "01 - One.mp3")
+    assert not (engine.library / "Band" / "Singles").exists()
+
+
+def test_singles_never_get_an_album_folder(engine, settings):
+    settings.auto_approve = 1.01
+    settings.min_album_songs = 1
+    engine.add_playlist(URL)
+    engine.run()
+    engine.update(
+        "vid00000001",
+        fields={
+            "artist": "Calcutta",
+            "title": "Sorriso (Milano Dateo)",
+            "album": "Sorriso (Milano Dateo)",
+            "year": "2019",
+        },
+    )
+    t = engine.approve("vid00000001")
+    assert Path(t.output_path).parent == engine.library / "Calcutta" / "Singles"
+
+
+def test_old_single_suffix_counts_as_single(engine, settings):
+    settings.auto_approve = 1.01
+    settings.min_album_songs = 1
+    engine.add_playlist(URL)
+    engine.run()
+    engine.update(
+        "vid00000001",
+        fields={
+            "artist": "Calcutta",
+            "album_artist": "",
+            "title": "Oroscopo",
+            "album": "Oroscopo (feat. Takagi & Ketra) - Single",
+            "year": "2016",
+        },
+    )
+    t = engine.approve("vid00000001")
+    assert Path(t.output_path) == engine.library / "Calcutta" / "Singles" / "Oroscopo.mp3"

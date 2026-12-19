@@ -53,3 +53,8 @@ def test_no_match_gives_zero_confidence(http):
 def test_responses_are_cached(http, tmp_path):
     match(http, "Mariya Takeuchi - Plastic Love")
     assert list((tmp_path / "http-cache").rglob("*.json"))
+
+
+def test_release_types_are_recorded(http):
+    [c] = musicbrainz(http, "Mariya Takeuchi", "Plastic Love")
+    assert c.release_type == "album"

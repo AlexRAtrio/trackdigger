@@ -29,6 +29,7 @@ class Candidate:
     duration: float | None = None
     score: float = 0.0
     ref: str | None = None  # id in the source, e.g. a MusicBrainz recording id
+    release_type: str | None = None  # "album", "single", "ep" or "compilation"
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -81,6 +82,13 @@ def _mb_release_rank(rel: dict) -> tuple:
     )
 
 
+def _mb_type(rg: dict) -> str | None:
+    if "Compilation" in (rg.get("secondary-types") or []):
+        return "compilation"
+    primary = (rg.get("primary-type") or "").lower()
+    return primary if primary in ("album", "single", "ep") else None
+
+
 def _lucene(text: str) -> str:
     return text.replace("\\", "\\\\").replace('"', '\\"')
 
@@ -112,6 +120,7 @@ def musicbrainz(http: Http, artist: str | None, title: str, limit: int = 8) -> l
                 cover_url=f"{CAA}/release-group/{rg['id']}/front-500" if rg.get("id") else None,
                 duration=(rec["length"] / 1000) if rec.get("length") else None,
                 ref=rec.get("id"),
+                release_type=_mb_type(rg),
             )
         )
     return out
@@ -147,8 +156,13 @@ def deezer_details(http: Http, c: Candidate) -> Candidate:
     t = http.get_json(f"{DEEZER_API}/track/{c.ref}") or {}
     c.track_no = t.get("track_position") or c.track_no
     c.year = _year(t.get("release_date")) or c.year
-    album_artist = ((t.get("album") or {}).get("artist") or {}).get("name")
-    c.album_artist = album_artist or c.album_artist
+    album = t.get("album") or {}
+    c.album_artist = (album.get("artist") or {}).get("name") or c.album_artist
+    if album.get("id"):
+        a = http.get_json(f"{DEEZER_API}/album/{album['id']}") or {}
+        kind = {"compile": "compilation"}.get(a.get("record_type"), a.get("record_type"))
+        c.release_type = kind if kind in ("album", "single", "ep", "compilation") else None
+        c.album_artist = (a.get("artist") or {}).get("name") or c.album_artist
     return c
 
 
@@ -161,13 +175,19 @@ def itunes(http: Http, artist: str | None, title: str, limit: int = 8) -> list[C
     out: list[Candidate] = []
     for t in (data or {}).get("results", []):
         art = t.get("artworkUrl100")
+        collection = t.get("collectionName") or ""
+        kind = None
+        for suffix, k in ((" - Single", "single"), (" - EP", "ep")):
+            if collection.endswith(suffix):
+                collection, kind = collection[: -len(suffix)], k
         out.append(
             Candidate(
                 source="itunes",
                 artist=t.get("artistName", ""),
                 title=t.get("trackName", ""),
-                album=t.get("collectionName"),
+                album=collection or None,
                 album_artist=t.get("collectionArtistName"),
+                release_type=kind or ("album" if (t.get("trackCount") or 0) > 3 else None),
                 year=_year(t.get("releaseDate")),
                 track_no=t.get("trackNumber"),
                 cover_url=art.replace("100x100bb", "600x600bb") if art else None,

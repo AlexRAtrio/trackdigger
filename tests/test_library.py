@@ -77,3 +77,15 @@ def test_unique_path_never_overwrites_another_song(tmp_path):
     )
     assert library.unique_path(mp3, "first") == mp3
     assert library.unique_path(mp3, "second").name == "song (2).mp3"
+
+
+def test_canonical_album_names():
+    assert library.canonical_album("Mainstream (Deluxe Edition)") == ("Mainstream", None)
+    assert library.canonical_album("Mainstream +") == ("Mainstream", None)
+    assert library.canonical_album("Oroscopo (feat. Takagi & Ketra) - Single") == (
+        "Oroscopo",
+        "single",
+    )
+    assert library.canonical_album("Abbey Road (Remastered 2009)") == ("Abbey Road", None)
+    assert library.canonical_album("Help! - EP") == ("Help!", "ep")
+    assert library.album_key("The Band", "X (Deluxe)") == library.album_key("Band", "x")

@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS tracks (
     title TEXT,
     album TEXT,
     album_artist TEXT,
+    release_type TEXT,
     year INTEGER,
     track_no INTEGER,
     cover_url TEXT,
@@ -72,6 +73,7 @@ TRACK_FIELDS = (
     "title",
     "album",
     "album_artist",
+    "release_type",
     "year",
     "track_no",
     "cover_url",
@@ -103,6 +105,7 @@ class Track:
     title: str | None = None
     album: str | None = None
     album_artist: str | None = None
+    release_type: str | None = None
     year: int | None = None
     track_no: int | None = None
     cover_url: str | None = None
@@ -167,6 +170,8 @@ class State:
                 self.conn.execute(
                     "ALTER TABLE tracks ADD COLUMN suggestions TEXT NOT NULL DEFAULT '[]'"
                 )
+            if "release_type" not in cols:
+                self.conn.execute("ALTER TABLE tracks ADD COLUMN release_type TEXT")
             if version < 1:
                 # 0.1.0 applied silence/SponsorBlock cuts automatically. Turn them back into
                 # suggestions and queue those songs to be re-written uncut on the next sync.

@@ -31,6 +31,8 @@ class Settings:
     auto_approve: float = 0.85
     # LAME VBR quality: 0 is best (~245 kbps), 2 is ~190 kbps.
     mp3_quality: int = 0
+    # An album gets its own folder once you have this many of its songs; fewer go to Singles.
+    min_album_songs: int = 2
     # Suggest (never apply) trims for long silences and SponsorBlock's non-music parts.
     suggest_silence: bool = True
     suggest_sponsorblock: bool = True

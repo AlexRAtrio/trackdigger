@@ -222,6 +222,7 @@ def create_app(settings: Settings, engine: Engine | None = None) -> FastAPI:
         cookies_browser: str = Form(""),
         cookies_profile: str = Form(""),
         auto_approve: float = Form(0.85),
+        min_album_songs: int = Form(2),
         suggest_silence: bool = Form(False),
         suggest_sponsorblock: bool = Form(False),
     ):
@@ -234,6 +235,7 @@ def create_app(settings: Settings, engine: Engine | None = None) -> FastAPI:
         s.cookies_browser = cookies_browser.strip()
         s.cookies_profile = cookies_profile.strip()
         s.auto_approve = min(max(auto_approve, 0.0), 1.0)
+        s.min_album_songs = max(1, min_album_songs)
         s.suggest_silence = suggest_silence
         s.suggest_sponsorblock = suggest_sponsorblock
         save_settings(s)
