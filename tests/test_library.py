@@ -1,0 +1,79 @@
+from pathlib import Path
+
+from trackdigger import audio, library
+
+from .conftest import COVER, make_tone
+
+
+def test_safe_name_works_on_windows():
+    assert library.safe_name('AC/DC: "Live?"') == "AC_DC_ _Live__"
+    assert library.safe_name("CON") == "_CON"
+    assert library.safe_name("  dots...  ") == "dots"
+    assert library.safe_name("") == "Unknown"
+    assert len(library.safe_name("x" * 500)) == 120
+
+
+def test_track_paths():
+    lib = Path("/lib")
+    p = library.track_path(
+        lib, artist="Mariya Takeuchi", title="Plastic Love", album="Variety", year=1984, track_no=1
+    )
+    assert p == lib / "Mariya Takeuchi" / "Variety (1984)" / "01 - Plastic Love.mp3"
+    p = library.track_path(lib, artist="X", title="Y", album=None, year=None, track_no=None)
+    assert p == lib / "X" / "Singles" / "Y.mp3"
+    p = library.track_path(lib, artist=None, title="Y", album=None, year=None, track_no=None)
+    assert p.parent.parent.name == library.UNKNOWN_ARTIST
+
+
+def test_tags_round_trip(tmp_path):
+    from mutagen.id3 import ID3
+
+    mp3 = audio.render_mp3(make_tone(tmp_path / "a.m4a", 2), tmp_path / "a.mp3")
+    library.write_tags(
+        mp3,
+        artist="A",
+        title="T",
+        album="Al",
+        album_artist="AA",
+        year=1999,
+        track_no=4,
+        cover_jpeg=COVER,
+        video_id="vid",
+    )
+    tags = ID3(mp3)
+    assert tags.version[:2] == (2, 3)
+    assert str(tags["TIT2"]) == "T" and str(tags["TPE2"]) == "AA" and str(tags["TRCK"]) == "4"
+    assert tags.getall("APIC")[0].data == COVER
+    assert library.read_video_id(mp3) == "vid"
+
+    # Re-tagging replaces everything rather than piling up frames.
+    library.write_tags(
+        mp3,
+        artist="B",
+        title="T2",
+        album=None,
+        album_artist=None,
+        year=None,
+        track_no=None,
+        cover_jpeg=None,
+        video_id="vid",
+    )
+    tags = ID3(mp3)
+    assert str(tags["TPE1"]) == "B" and "TALB" not in tags and not tags.getall("APIC")
+
+
+def test_unique_path_never_overwrites_another_song(tmp_path):
+    mp3 = audio.render_mp3(make_tone(tmp_path / "a.m4a", 1), tmp_path / "song.mp3")
+    library.write_tags(
+        mp3,
+        artist=None,
+        title="x",
+        album=None,
+        album_artist=None,
+        year=None,
+        track_no=None,
+        cover_jpeg=None,
+        video_id="first",
+    )
+    assert library.unique_path(mp3, "first") == mp3
+    assert library.unique_path(mp3, "second").name == "song (2).mp3"
