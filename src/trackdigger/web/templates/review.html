@@ -1,5 +1,27 @@
 {% extends "base.html" %}
-{% block title %}Review · TrackDigger{% endblock %}
+{% block title %}Review · TrackDigger
+<h2>Suggested trims</h2>
+<p class="muted">Nothing is cut unless you say so. These songs have parts that might be worth removing.</p>
+<div class="panel">
+  {% if suggested %}
+  <table>
+    {% for t in suggested %}
+    <tr>
+      <td><a href="/track/{{ t.video_id }}">{{ t.artist or "?" }} - {{ t.title or t.yt_title }}</a>
+        <ul class="muted" style="margin:.2rem 0 0 1rem;padding:0">{% for s in t.suggestions %}<li>{{ s.start|mmss }}–{{ s.end|mmss }}: {{ s.reason }}</li>{% endfor %}</ul></td>
+      <td class="row" style="justify-content:flex-end">
+        <a class="btn small" href="/track/{{ t.video_id }}">Listen</a>
+        <form method="post" action="/track/{{ t.video_id }}/suggestions/apply"><button class="small primary">Cut{{ " and re-write" if t.status == "written" }}</button></form>
+        <form method="post" action="/track/{{ t.video_id }}/suggestions/dismiss"><button class="small">Keep as is</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">No suggestions.</p>
+  {% endif %}
+</div>
+{% endblock %}
 {% block content %}
 <h1>Review</h1>
 <p class="muted">Songs whose metadata match was below {{ (settings.auto_approve * 100)|int }}% wait here. Open one to fix its details, trim it, and write it to the library.</p>
@@ -14,7 +36,7 @@
       <td><a href="/track/{{ t.video_id }}">{{ t.yt_title }}</a><div class="muted">{{ t.yt_channel or "" }} · {{ t.duration|mmss }}</div></td>
       <td>{{ t.artist or "?" }} - {{ t.title or "?" }}<div class="muted">{{ t.album or "no album" }}{% if t.year %} ({{ t.year }}){% endif %}</div></td>
       <td><span class="conf {{ 'high' if c >= 0.85 else 'mid' if c >= 0.6 else 'low' }}">{{ (c * 100)|int }}%</span><div class="muted">{{ t.match_source or "no match" }}</div></td>
-      <td>{{ t.cuts|length }}</td>
+      <td>{{ t.cuts|length }}{% if t.suggestions %} <span class="muted">+{{ t.suggestions|length }} suggested</span>{% endif %}</td>
     </tr>
     {% endfor %}
   </table>

@@ -1,6 +1,6 @@
 """The playlist-to-library pipeline.
 
-    list playlist -> record new videos -> download -> match metadata -> pre-mark cuts
+    list playlist -> record new videos -> download -> match metadata -> suggest trims
         -> auto-approve confident matches (others wait for review) -> render MP3 + tags + covers
 
 Each step records its result in the state DB, so a run can stop at any point and the next run
@@ -27,6 +27,7 @@ from .titles import ParsedTitle
 log = logging.getLogger("trackdigger")
 
 PENDING = ("new", "failed", "downloaded")
+MIN_SILENCE_SUGGESTION = 1.5  # seconds
 
 
 @dataclass
@@ -201,14 +202,15 @@ class Engine:
                 track.error = None
                 self.state.save(track)
             self._match(track, hints)
-            if not track.cuts:
-                track.cuts = self.premark(track)
+            if not track.cuts and not track.suggestions:
+                track.suggestions = self.suggest(track)
             ok = track.confidence is not None and track.confidence >= self.settings.auto_approve
             track.status = "approved" if ok else "review"
             job.say(
                 f"  {track.artist or '?'} - {track.title or track.yt_title} "
                 f"[{track.match_source or 'no match'}, {int((track.confidence or 0) * 100)}%"
-                f"{'' if ok else ', needs review'}]"
+                f"{'' if ok else ', needs review'}"
+                f"{', trim suggested' if track.suggestions else ''}]"
             )
         except yt.Cancelled:
             # Stopped mid-download: leave the song as it was, the next run picks it up.
@@ -253,16 +255,79 @@ class Engine:
         track.match_source = c.source
         track.confidence = c.score
 
-    def premark(self, track: Track) -> list[list[float]]:
-        """Suggested cuts: silence at the edges and SponsorBlock's non-music segments."""
-        cuts: list[list[float]] = []
+    def suggest(self, track: Track) -> list[dict]:
+        """Trims worth suggesting. They are only shown to the user, never applied."""
+        out: list[dict] = []
         src = Path(track.source_path or "")
-        if self.settings.premark_silence and src.exists():
+        if self.settings.suggest_silence and src.exists():
             total = track.duration or audio.duration(src)
-            cuts += audio.edge_silence(audio.detect_silence(src), total)
-        if self.settings.premark_sponsorblock:
-            cuts += self.backend.sponsorblock_segments(track.video_id)
-        return audio.merge_cuts(cuts, track.duration)
+            for a, b in audio.edge_silence(audio.detect_silence(src), total):
+                if b - a < MIN_SILENCE_SUGGESTION:  # a short gap is normal, not worth asking
+                    continue
+                where = "start" if a <= 0.25 else "end"
+                reason = f"{b - a:.1f} s of silence at the {where}"
+                out.append({"start": a, "end": b, "reason": reason})
+        if self.settings.suggest_sponsorblock:
+            for a, b in self.backend.sponsorblock_segments(track.video_id):
+                out.append(
+                    {"start": a, "end": b, "reason": "Non-music part reported to SponsorBlock"}
+                )
+        return sorted(out, key=lambda s: s["start"])
+
+    def apply_suggestions(self, video_id: str) -> Track:
+        """Turn the suggestions into cuts and re-write the file if it is already filed."""
+        track = self.state.get(video_id)
+        cuts = track.cuts + [[s["start"], s["end"]] for s in track.suggestions]
+        track.cuts = audio.merge_cuts(cuts, track.duration)
+        track.suggestions = []
+        self.state.save(track)
+        return self.write(track) if track.status == "written" else track
+
+    def dismiss_suggestions(self, video_id: str) -> Track:
+        track = self.state.get(video_id)
+        track.suggestions = []
+        return self.state.save(track)
+
+    # clean-up ----------------------------------------------------------------------------
+
+    def forget(self, video_id: str, delete_file: bool = False) -> None:
+        """Remove a song from TrackDigger's history and its cached audio. The library file is
+        kept unless delete_file is set."""
+        track = self.state.get(video_id)
+        if track.source_path:
+            Path(track.source_path).unlink(missing_ok=True)
+        if delete_file and track.output_path:
+            out = Path(track.output_path)
+            if out.exists() and library.read_video_id(out) == video_id:
+                out.unlink()
+                _prune_empty(out.parent, self.library)
+        self.state.delete_track(video_id)
+
+    def clear_failed(self) -> int:
+        """Failed songs still in a playlist are skipped (so syncs stop retrying them); failed
+        songs no longer in any playlist are forgotten."""
+        n = 0
+        for t in self.state.tracks(status="failed"):
+            if self.state.in_active_playlist(t.video_id):
+                self.skip(t.video_id)
+            else:
+                self.forget(t.video_id)
+            n += 1
+        return n
+
+    def remove_playlist(self, playlist_id: int) -> int:
+        """Stop syncing a playlist and forget its songs that never made it into the library.
+        Songs already in the library are kept."""
+        self.state.remove_playlist(playlist_id)
+        return self.clean_orphans()
+
+    def clean_orphans(self) -> int:
+        n = 0
+        for t in self.state.orphans():
+            if t.status != "written":
+                self.forget(t.video_id)
+                n += 1
+        return n
 
     # writing ---------------------------------------------------------------------------
 
@@ -373,6 +438,11 @@ class Engine:
         track = self.state.get(video_id)
         track.status = "approved"
         return self.write(track)
+
+    def unskip(self, video_id: str) -> Track:
+        track = self.state.get(video_id)
+        track.status = "new" if not track.source_path else "review"
+        return self.state.save(track)
 
     def skip(self, video_id: str) -> Track:
         track = self.state.get(video_id)

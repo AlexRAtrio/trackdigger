@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS tracks (
     confidence REAL,
     candidates TEXT NOT NULL DEFAULT '[]',
     cuts TEXT NOT NULL DEFAULT '[]',
+    suggestions TEXT NOT NULL DEFAULT '[]',
     output_path TEXT,
     added_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -78,6 +79,7 @@ TRACK_FIELDS = (
     "confidence",
     "candidates",
     "cuts",
+    "suggestions",
     "output_path",
     "added_at",
     "updated_at",
@@ -107,7 +109,10 @@ class Track:
     match_source: str | None = None
     confidence: float | None = None
     candidates: list[dict] = field(default_factory=list)
+    # Cuts the user chose. TrackDigger never adds cuts on its own.
     cuts: list[list[float]] = field(default_factory=list)
+    # Trims TrackDigger thinks are worth a look: {"start", "end", "reason"}. Shown, never applied.
+    suggestions: list[dict] = field(default_factory=list)
     output_path: str | None = None
     added_at: str = field(default_factory=now)
     updated_at: str = field(default_factory=now)
@@ -121,12 +126,14 @@ class Track:
         data = dict(row)
         data["candidates"] = json.loads(data["candidates"] or "[]")
         data["cuts"] = json.loads(data["cuts"] or "[]")
+        data["suggestions"] = json.loads(data.get("suggestions") or "[]")
         return cls(**data)
 
     def to_row(self) -> dict:
         data = {name: getattr(self, name) for name in TRACK_FIELDS}
         data["candidates"] = json.dumps(self.candidates)
         data["cuts"] = json.dumps(self.cuts)
+        data["suggestions"] = json.dumps(self.suggestions)
         return data
 
 
@@ -150,6 +157,32 @@ class State:
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.execute("PRAGMA journal_mode = WAL")
         self.conn.executescript(SCHEMA)
+        self._migrate()
+
+    def _migrate(self) -> None:
+        version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(tracks)")}
+        with self.conn:
+            if "suggestions" not in cols:
+                self.conn.execute(
+                    "ALTER TABLE tracks ADD COLUMN suggestions TEXT NOT NULL DEFAULT '[]'"
+                )
+            if version < 1:
+                # 0.1.0 applied silence/SponsorBlock cuts automatically. Turn them back into
+                # suggestions and queue those songs to be re-written uncut on the next sync.
+                rows = self.conn.execute(
+                    "SELECT video_id, cuts, status FROM tracks WHERE cuts != '[]'"
+                ).fetchall()
+                for r in rows:
+                    old = json.loads(r["cuts"])
+                    sugg = [{"start": a, "end": b, "reason": "Suggested earlier"} for a, b in old]
+                    status = "approved" if r["status"] == "written" else r["status"]
+                    self.conn.execute(
+                        "UPDATE tracks SET cuts = '[]', suggestions = ?, status = ? "
+                        "WHERE video_id = ?",
+                        (json.dumps(sugg), status, r["video_id"]),
+                    )
+                self.conn.execute("PRAGMA user_version = 1")
 
     @classmethod
     def for_library(cls, library: Path) -> State:
@@ -298,8 +331,37 @@ class State:
         )
         return [Track.from_row(r) for r in rows]
 
+    def orphans(self) -> list[Track]:
+        """Tracks that belong to no playlist at all (e.g. after removing a playlist)."""
+        rows = self._all(
+            "SELECT t.* FROM tracks t WHERE NOT EXISTS "
+            "(SELECT 1 FROM playlist_items p WHERE p.video_id = t.video_id)"
+        )
+        return [Track.from_row(r) for r in rows]
+
+    def in_active_playlist(self, video_id: str) -> bool:
+        return bool(
+            self._one(
+                "SELECT 1 FROM playlist_items WHERE video_id = ? AND removed = 0", (video_id,)
+            )
+        )
+
+    def delete_track(self, video_id: str) -> None:
+        """Forget a track entirely. Its library file, if any, is left alone."""
+        with self.tx() as c:
+            c.execute("DELETE FROM playlist_items WHERE video_id = ?", (video_id,))
+            c.execute("DELETE FROM tracks WHERE video_id = ?", (video_id,))
+
+    def with_suggestions(self) -> list[Track]:
+        rows = self._all(
+            "SELECT * FROM tracks WHERE suggestions != '[]' AND status != 'skipped' "
+            "ORDER BY added_at, video_id"
+        )
+        return [Track.from_row(r) for r in rows]
+
     def counts(self) -> dict[str, int]:
         out = dict.fromkeys(STATUSES, 0)
         for r in self._all("SELECT status, COUNT(*) AS n FROM tracks GROUP BY status"):
             out[r["status"]] = r["n"]
+        out["suggested"] = len(self.with_suggestions())
         return out

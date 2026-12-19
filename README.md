@@ -14,9 +14,10 @@ hike, or wherever streaming doesn't reach.
   files it.
 - **Run it again any time.** Each run only handles songs it hasn't seen before. Add one song to a
   playlist today, and tomorrow's run fetches just that one.
-- **Trim what isn't music.** A waveform editor lets you cut applause, spoken intros or video
-  outros. Silence at the edges and non-music segments reported to
-  [SponsorBlock](https://sponsor.ajay.app/) are pre-marked for you.
+- **Trim what isn't music, when you decide.** A waveform editor lets you cut applause, spoken
+  intros or video outros. TrackDigger never cuts on its own: it *suggests* trims (long silences,
+  non-music parts reported to [SponsorBlock](https://sponsor.ajay.app/)) for you to accept or
+  ignore.
 - **Free metadata, no keys.** [MusicBrainz](https://musicbrainz.org) and the
   [Cover Art Archive](https://coverartarchive.org) first, then Deezer and the iTunes Search API as
   fallbacks. Unsure matches wait for a quick review instead of being written wrong.
@@ -55,6 +56,10 @@ trackdigger          # opens the UI at http://127.0.0.1:8765
 2. In **Playlists**, paste a playlist link and press **Sync all**.
 3. Confident matches go straight into the library. The rest show up under **Review**, where you can
    pick another match, edit tags, trim the audio and write the file.
+
+Songs that fail are retried on each sync until you **Skip** them (or **Clear all failed**). Removing
+a playlist clears its unfinished history; songs already in the library stay, and you can forget
+or delete them from the Playlists page.
 
 You can **pause**, **resume** or **stop** a run from the Playlists page; in the terminal, Ctrl+C
 stops cleanly. Songs already filed stay filed, and the next sync carries on from where it stopped.

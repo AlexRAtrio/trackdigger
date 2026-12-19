@@ -52,3 +52,30 @@ def test_add_playlist_is_idempotent(tmp_path):
     state = State.for_library(tmp_path)
     assert state.add_playlist("u").id == state.add_playlist("u").id
     assert len(state.playlists()) == 1
+
+
+def test_old_automatic_cuts_become_suggestions(tmp_path):
+    import json
+    import sqlite3
+
+    state = State.for_library(tmp_path)
+    pl = state.add_playlist("u")
+    state.sync_items(pl.id, entries("a", "b"))
+    state.conn.execute(
+        "UPDATE tracks SET cuts = ?, status = 'written' WHERE video_id = 'a'",
+        (json.dumps([[0, 2.0]]),),
+    )
+    state.conn.execute("PRAGMA user_version = 0")
+    state.conn.commit()
+    state.close()
+
+    conn = sqlite3.connect(tmp_path / ".trackdigger" / "state.sqlite")
+    conn.execute("ALTER TABLE tracks DROP COLUMN suggestions")
+    conn.commit()
+    conn.close()
+
+    state = State.for_library(tmp_path)
+    a = state.get("a")
+    assert a.cuts == [] and a.suggestions[0]["end"] == 2.0
+    assert a.status == "approved"  # re-written uncut on the next sync
+    assert state.get("b").suggestions == []

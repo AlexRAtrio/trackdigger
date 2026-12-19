@@ -31,8 +31,9 @@ class Settings:
     auto_approve: float = 0.85
     # LAME VBR quality: 0 is best (~245 kbps), 2 is ~190 kbps.
     mp3_quality: int = 0
-    premark_silence: bool = True
-    premark_sponsorblock: bool = True
+    # Suggest (never apply) trims for long silences and SponsorBlock's non-music parts.
+    suggest_silence: bool = True
+    suggest_sponsorblock: bool = True
 
     @property
     def library(self) -> Path:

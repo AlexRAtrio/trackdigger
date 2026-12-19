@@ -18,9 +18,11 @@ def test_first_run_files_confident_songs_and_queues_the_rest(engine, backend):
     tags = ID3(out)
     assert str(tags["TALB"]) == "Variety" and tags.getall("APIC")
     assert (out.parent / "cover.jpg").exists()
-    # The 1.5 s of leading silence was pre-marked and cut.
-    assert plastic.cuts and plastic.cuts[0][0] == 0
-    assert audio.duration(out) < 6.6
+    # The leading silence is only suggested: nothing is cut without the user's say-so.
+    assert plastic.cuts == []
+    assert plastic.suggestions and plastic.suggestions[0]["start"] == 0
+    assert "silence at the start" in plastic.suggestions[0]["reason"]
+    assert audio.duration(out) > 7.2
 
     obscure = engine.state.get("vid00000002")
     assert obscure.match_source == "deezer"
@@ -80,12 +82,60 @@ def test_choose_another_candidate(engine, settings):
     assert t.album == "Variety" and t.match_source == "musicbrainz"
 
 
-def test_sponsorblock_segments_are_premarked(engine, backend):
+def test_sponsorblock_segments_are_suggested_not_cut(engine, backend):
     backend.sponsor["vid00000002"] = [[5.0, 7.5]]
     engine.add_playlist(URL)
     engine.run()
-    cuts = engine.state.get("vid00000002").cuts
-    assert [5.0, 7.5] in cuts
+    t = engine.state.get("vid00000002")
+    assert t.cuts == []
+    assert any(s["start"] == 5.0 and "SponsorBlock" in s["reason"] for s in t.suggestions)
+
+
+def test_applying_suggestions_rewrites_the_file(engine, backend):
+    engine.add_playlist(URL)
+    engine.run()
+    t = engine.state.get("vid00000001")
+    assert t.status == "written" and t.suggestions
+    t = engine.apply_suggestions(t.video_id)
+    assert t.suggestions == [] and t.cuts
+    assert audio.duration(Path(t.output_path)) < 6.6
+
+    t2 = engine.dismiss_suggestions("vid00000002")
+    assert t2.suggestions == [] and t2.cuts == []
+
+
+def test_short_silence_is_not_suggested(engine, backend):
+    backend.lead_silence = 0.9
+    engine.add_playlist(URL)
+    engine.run()
+    assert engine.state.get("vid00000001").suggestions == []
+
+
+def test_clear_failed_and_removed_playlists(engine, backend, tmp_path):
+    original = backend.download_audio
+
+    def fail_second(video_id, *a, **k):
+        if video_id == "vid00000002":
+            raise RuntimeError("gone")
+        return original(video_id, *a, **k)
+
+    backend.download_audio = fail_second
+    pid = engine.add_playlist(URL)
+    engine.run()
+    cached = Path(engine.state.get("vid00000001").source_path)
+
+    # Still in the playlist: clearing skips it so syncs stop retrying.
+    assert engine.clear_failed() == 1
+    assert engine.state.get("vid00000002").status == "skipped"
+
+    # Removing the playlist forgets what never reached the library and keeps the rest.
+    engine.remove_playlist(pid)
+    assert [t.video_id for t in engine.state.tracks()] == ["vid00000001"]
+
+    out = Path(engine.state.get("vid00000001").output_path)
+    engine.forget("vid00000001", delete_file=True)
+    assert not out.exists() and not cached.exists()
+    assert engine.state.tracks() == []
 
 
 def test_a_failed_download_is_recorded_and_retried(engine, backend):

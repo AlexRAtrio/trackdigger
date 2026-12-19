@@ -66,3 +66,25 @@ def test_skip(client, engine, settings):
 
 def test_unknown_track_is_404(client):
     assert client.get("/track/nope").status_code == 404
+
+
+def test_clear_failed_forget_and_suggestions(client, engine, backend):
+    client.post("/playlists", data={"url": URL})
+    engine.run()
+    t = engine.state.get("vid00000001")
+    assert t.suggestions
+    assert "Suggested trims" in client.get("/review").text
+
+    client.post("/track/vid00000001/suggestions/apply")
+    assert engine.state.get("vid00000001").cuts
+
+    t2 = engine.state.get("vid00000002")
+    t2.status, t2.error = "failed", "\x1b[0;31mERROR:\x1b[0m [youtube] boom"
+    engine.state.save(t2)
+    home = client.get("/").text
+    assert "[youtube] boom" in home and "[0;31m" not in home
+    client.post("/failed/clear")
+    assert engine.state.get("vid00000002").status == "skipped"
+
+    client.post("/track/vid00000002/forget", data={"back": "/library"})
+    assert engine.state.counts()["skipped"] == 0

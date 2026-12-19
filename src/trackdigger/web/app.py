@@ -30,6 +30,7 @@ def create_app(settings: Settings, engine: Engine | None = None) -> FastAPI:
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals["version"] = __version__
     templates.env.filters["mmss"] = _mmss
+    templates.env.filters["clean"] = _clean
     holder = {"engine": engine or Engine(settings)}
 
     def eng() -> Engine:
@@ -62,8 +63,39 @@ def create_app(settings: Settings, engine: Engine | None = None) -> FastAPI:
 
     @app.post("/playlists/{playlist_id}/delete")
     def remove_playlist(playlist_id: int):
-        eng().state.remove_playlist(playlist_id)
+        eng().remove_playlist(playlist_id)
         return RedirectResponse("/", status_code=303)
+
+    @app.post("/failed/clear")
+    def clear_failed():
+        eng().clear_failed()
+        return RedirectResponse("/", status_code=303)
+
+    @app.post("/track/{video_id}/forget")
+    def forget(video_id: str, delete_file: bool = Form(False), back: str = Form("/")):
+        eng().forget(video_id, delete_file=delete_file)
+        return RedirectResponse(_local(back), status_code=303)
+
+    @app.post("/track/{video_id}/skip")
+    def skip(video_id: str, back: str = Form("/")):
+        eng().skip(video_id)
+        return RedirectResponse(_local(back), status_code=303)
+
+    @app.post("/track/{video_id}/unskip")
+    def unskip(video_id: str):
+        eng().unskip(video_id)
+        return RedirectResponse("/library", status_code=303)
+
+    @app.post("/track/{video_id}/suggestions/{action}")
+    def suggestions(video_id: str, action: str, back: str = Form("/review")):
+        e = eng()
+        if action == "apply":
+            e.apply_suggestions(video_id)
+        elif action == "dismiss":
+            e.dismiss_suggestions(video_id)
+        else:
+            raise HTTPException(404)
+        return RedirectResponse(_local(back), status_code=303)
 
     @app.post("/run", response_class=HTMLResponse)
     def run(request: Request, playlist_id: int | None = Form(None)):
@@ -101,7 +133,12 @@ def create_app(settings: Settings, engine: Engine | None = None) -> FastAPI:
     @app.get("/review", response_class=HTMLResponse)
     def review(request: Request):
         e = eng()
-        return page(request, "review.html", tracks=e.state.tracks(status=("review", "approved")))
+        return page(
+            request,
+            "review.html",
+            tracks=e.state.tracks(status=("review", "approved")),
+            suggested=e.state.with_suggestions(),
+        )
 
     @app.get("/library", response_class=HTMLResponse)
     def library_view(request: Request):
@@ -142,12 +179,16 @@ def create_app(settings: Settings, engine: Engine | None = None) -> FastAPI:
         elif action == "research":
             e.update(video_id, cuts=cuts)
             e.rematch(video_id, form.get("artist"), form.get("title") or "")
+        elif action == "dismiss":
+            e.update(video_id, cuts=cuts)
+            e.dismiss_suggestions(video_id)
         elif action == "skip":
             e.skip(video_id)
             return RedirectResponse("/review", status_code=303)
         else:
             e.update(video_id, fields=fields, cuts=cuts)
             if action == "approve":
+                e.dismiss_suggestions(video_id)  # seen and decided on
                 t = e.approve(video_id)
                 if t.status == "written":
                     return RedirectResponse(_next_review(e, video_id), status_code=303)
@@ -181,8 +222,8 @@ def create_app(settings: Settings, engine: Engine | None = None) -> FastAPI:
         cookies_browser: str = Form(""),
         cookies_profile: str = Form(""),
         auto_approve: float = Form(0.85),
-        premark_silence: bool = Form(False),
-        premark_sponsorblock: bool = Form(False),
+        suggest_silence: bool = Form(False),
+        suggest_sponsorblock: bool = Form(False),
     ):
         e = eng()
         if e.job.running:
@@ -193,8 +234,8 @@ def create_app(settings: Settings, engine: Engine | None = None) -> FastAPI:
         s.cookies_browser = cookies_browser.strip()
         s.cookies_profile = cookies_profile.strip()
         s.auto_approve = min(max(auto_approve, 0.0), 1.0)
-        s.premark_silence = premark_silence
-        s.premark_sponsorblock = premark_sponsorblock
+        s.suggest_silence = suggest_silence
+        s.suggest_sponsorblock = suggest_sponsorblock
         save_settings(s)
         if library_changed:
             e.state.close()
@@ -222,6 +263,18 @@ def _next_review(engine: Engine, current: str) -> str:
         if t.video_id != current:
             return f"/track/{t.video_id}"
     return "/review"
+
+
+def _local(path: str) -> str:
+    """Only redirect within the app."""
+    return path if path.startswith("/") and not path.startswith("//") else "/"
+
+
+def _clean(text: str | None) -> str:
+    """Strip terminal colour codes from messages saved by older versions."""
+    import re
+
+    return re.sub(r"\x1b?\[[0-9;]*m", "", text or "").removeprefix("ERROR:").strip()
 
 
 def _mmss(seconds: float | None) -> str:

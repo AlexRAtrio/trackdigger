@@ -29,7 +29,7 @@
       <td class="muted">{{ p.last_run_at or "never" }}</td>
       <td class="row">
         <button class="small" hx-post="/run" hx-vals='{"playlist_id": {{ p.id }}}' hx-target="#job" hx-swap="outerHTML">Sync</button>
-        <form method="post" action="/playlists/{{ p.id }}/delete" onsubmit="return confirm('Stop syncing this playlist? Songs already in the library stay.')">
+        <form method="post" action="/playlists/{{ p.id }}/delete" onsubmit="return confirm('Stop syncing this playlist? Songs already in the library stay; the rest of its history is cleared.')">
           <button class="small danger">Remove</button>
         </form>
       </td>
@@ -52,20 +52,42 @@
   <table>
     {% for t in failed %}
     <tr>
-      <td>{{ t.yt_title }}<div class="error">{{ t.error }}</div></td>
-      <td><form method="post" action="/track/{{ t.video_id }}/retry"><button class="small">Retry</button></form></td>
+      <td>{{ t.yt_title }}<div class="error">{{ t.error|clean }}</div></td>
+      <td class="row" style="justify-content:flex-end">
+        <form method="post" action="/track/{{ t.video_id }}/retry"><button class="small">Retry</button></form>
+        <form method="post" action="/track/{{ t.video_id }}/skip"><button class="small" title="Stop retrying this song">Skip</button></form>
+      </td>
     </tr>
     {% endfor %}
   </table>
-  <p class="muted">Failed songs are also retried automatically on the next sync.</p>
+  <p class="row" style="margin-top:.8rem">
+    <span class="muted grow">Failed songs are retried on every sync until you skip them.</span>
+    <form method="post" action="/failed/clear" onsubmit="return confirm('Clear all failed songs? Songs still in a playlist are skipped; others are forgotten.')">
+      <button class="small danger">Clear all failed</button>
+    </form>
+  </p>
 </div>
 {% endif %}
 
 {% if removed %}
 <h2>No longer in any playlist</h2>
 <div class="panel">
-  <p class="muted">These were removed from their playlists. Their files are kept; delete them yourself if you don't want them.</p>
-  <ul>{% for t in removed %}<li>{{ t.artist or "?" }} - {{ t.title or t.yt_title }} <span class="muted">{{ t.output_path or "" }}</span></li>{% endfor %}</ul>
+  <p class="muted">These were removed from their playlists. Their files are kept until you decide.</p>
+  <table>
+    {% for t in removed %}
+    <tr>
+      <td>{{ t.artist or "?" }} - {{ t.title or t.yt_title }}<div class="muted" style="font-size:.75rem">{{ t.output_path or "not in the library" }}</div></td>
+      <td class="row" style="justify-content:flex-end">
+        <form method="post" action="/track/{{ t.video_id }}/forget"><button class="small" title="Remove it from TrackDigger's history but keep the MP3">Keep file, forget</button></form>
+        {% if t.output_path %}
+        <form method="post" action="/track/{{ t.video_id }}/forget" onsubmit="return confirm('Delete this MP3 from the library?')">
+          <input type="hidden" name="delete_file" value="true"><button class="small danger">Delete file</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
 </div>
 {% endif %}
 {% endblock %}

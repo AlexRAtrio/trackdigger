@@ -19,6 +19,11 @@
 </div>
 {% if skipped %}
 <h2>Skipped</h2>
-<div class="panel"><ul>{% for t in skipped %}<li><a href="/track/{{ t.video_id }}">{{ t.yt_title }}</a></li>{% endfor %}</ul></div>
+<div class="panel"><table>{% for t in skipped %}<tr>
+  <td><a href="/track/{{ t.video_id }}">{{ t.yt_title }}</a>{% if t.error %}<div class="error">{{ t.error|clean }}</div>{% endif %}</td>
+  <td class="row" style="justify-content:flex-end">
+    <form method="post" action="/track/{{ t.video_id }}/unskip"><button class="small">Un-skip</button></form>
+    <form method="post" action="/track/{{ t.video_id }}/forget"><input type="hidden" name="back" value="/library"><button class="small danger" title="Remove from history; it comes back if it's still in a playlist">Forget</button></form>
+  </td></tr>{% endfor %}</table></div>
 {% endif %}
 {% endblock %}

@@ -6,6 +6,7 @@ site goes through yt-dlp's public API.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,6 +53,7 @@ def _base_opts(cookies: str | None) -> dict:
         "no_warnings": True,
         "noprogress": True,
         "logger": _QuietLogger(),
+        "no_color": True,
         **cookies_option(cookies),
     }
 
@@ -206,8 +208,11 @@ SOLVER_HINT = (
 )
 
 
+_ANSI = re.compile(r"\x1b\[[0-9;]*m|\[[0-9;]*m(?=\S)")
+
+
 def _friendly(message: str) -> str:
-    m = message.removeprefix("ERROR: ")
+    m = _ANSI.sub("", message).strip().removeprefix("ERROR:").strip()
     if "Sign in to confirm" in m or "not a bot" in m:
         return (
             "YouTube asked to confirm you're not a bot. Open YouTube in the browser you use for "

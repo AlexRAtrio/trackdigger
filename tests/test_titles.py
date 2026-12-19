@@ -55,3 +55,10 @@ def test_similarity():
     assert similarity("Beyonce", "Beyonce, Jay-Z") >= 0.9
     assert similarity("Plastic Love", "Ride on Time") < 0.5
     assert normalize("Song (Live at X)") == "song"
+
+
+def test_error_messages_lose_terminal_colours():
+    from trackdigger.youtube import _friendly
+
+    msg = "\x1b[0;31mERROR:\x1b[0m [youtube] x: Video unavailable"
+    assert _friendly(msg) == "[youtube] x: Video unavailable"
