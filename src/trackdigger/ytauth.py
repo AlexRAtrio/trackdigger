@@ -238,7 +238,7 @@ class YouTubeAuth:
             + "?"
             + urlencode(
                 {
-                    "client_id": self.settings.google_client_id,
+                    "client_id": client_credentials(self.settings)[0],
                     "redirect_uri": redirect,
                     "response_type": "code",
                     "scope": SCOPE,

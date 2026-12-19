@@ -506,3 +506,15 @@ def test_page_shows_genre_buttons_and_headings(
     client = TestClient(create_app(settings, engine=engine))
     page = client.get("/recommendations").text
     assert "City Pop" in page and "1 artists, 2 songs" in page and "Limonata" in page
+
+
+def test_login_url_carries_the_client_id_from_the_credentials_file(settings, tmp_path, monkeypatch):
+    from urllib.parse import parse_qs, urlparse
+
+    cred = tmp_path / ".credentials"
+    cred.write_text('{"installed": {"client_id": "file-id", "client_secret": "file-secret"}}')
+    monkeypatch.setenv("TRACKDIGGER_CREDENTIALS", str(cred))
+    assert settings.google_client_id == ""
+    auth = YouTubeAuth(settings, tmp_path / "t.json", _token_endpoint([]))
+    q = parse_qs(urlparse(auth.start_login("http://x")).query)
+    assert q["client_id"] == ["file-id"]
