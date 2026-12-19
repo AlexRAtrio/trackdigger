@@ -25,12 +25,14 @@ hike, or wherever streaming doesn't reach.
   only to add the album, year, track number and cover. A result is used only when it is clearly the
   same recording: covers, karaoke, live and remix versions and compilations are ignored. Songs whose
   artist is unclear wait for a quick review instead of being written wrong.
+- **A library you can browse.** Search, sort any column, filter by artist, flip through albums
+  with covers, and play songs right in the page.
 - **Yours, locally.** A small web UI that runs on your own computer (macOS, Windows, Linux). There's
   no server, no account and no tracking. Your library is an ordinary folder. The **Phone** tab sets up
   [Syncthing](https://syncthing.net) to copy it to your phone ([step by step](docs/phone-sync.md)).
 - **Recommendations, kept apart.** The rest of your albums and popular songs by your artists wait for
-  your approval. Similar songs go to a separate `_recommendations` YouTube playlist to try first
-  ([setup](docs/recommendations.md)). Nothing downloads without your say-so.
+  your approval. Songs by similar artists go to a separate `_recommendations` YouTube playlist to
+  try first. Nothing downloads without your say-so, and a song is never suggested twice.
 
 > **Status:** early. Playlist to library, browsing, phone sync and recommendations work. Coming
 > next: importing an existing music folder, and splitting long mixes into tracks.
@@ -96,13 +98,17 @@ An API key can't open private playlists, so you don't need one.
 
 ### Getting the music onto your phone
 
-TrackDigger writes a normal folder, so any sync tool works. For a wireless, cloud-free setup:
+Open the **Phone** tab. If [Syncthing](https://syncthing.net) is running on your computer,
+TrackDigger shares your library with it as send-only, shows a QR code to pair the phone, and
+accepts the phone when it asks. The phone only receives, and it syncs over Wi-Fi by default.
+The full steps, including the phone side, are in [docs/phone-sync.md](docs/phone-sync.md).
 
-1. Install [Syncthing](https://syncthing.net/downloads/) on your computer and a Syncthing app on
-   your phone (on Android: Syncthing-Fork or BasicSync).
-2. Share the TrackDigger library folder with the phone, as "receive only" on the phone.
-3. Open the folder in any offline player. Tags and covers are standard ID3v2.3, so Android and iOS
-   players show them.
+### Recommendations
+
+Open **Recommendations** and press **Find recommendations**. It lists the rest of albums you
+have and popular songs by your artists; tick what you want and it downloads on the next sync.
+Songs by similar artists can go to a private `<playlist>_recommendations` YouTube playlist to try
+first, which needs a one-time Google sign-in. See [docs/recommendations.md](docs/recommendations.md).
 
 ## How the library is laid out
 
@@ -144,11 +150,17 @@ separately.
 ## Credits
 
 Metadata: [MusicBrainz](https://musicbrainz.org) (CC0), [Cover Art Archive](https://coverartarchive.org),
-[Deezer API](https://developers.deezer.com), [iTunes Search API](https://performance-partners.apple.com/search-api).
+[Deezer API](https://developers.deezer.com) (also for related artists), [iTunes Search API](https://performance-partners.apple.com/search-api).
 Non-music segments: [SponsorBlock](https://sponsor.ajay.app) (CC BY-NC-SA). Built on
 [yt-dlp](https://github.com/yt-dlp/yt-dlp), [ffmpeg](https://ffmpeg.org),
-[mutagen](https://github.com/quodlibet/mutagen), [FastAPI](https://fastapi.tiangolo.com),
+[mutagen](https://github.com/quodlibet/mutagen), [Syncthing](https://syncthing.net) (for the phone),
+[FastAPI](https://fastapi.tiangolo.com),
 [htmx](https://htmx.org) and [wavesurfer.js](https://wavesurfer.xyz).
+
+## More guides
+
+- [Phone sync](docs/phone-sync.md): Syncthing step by step, and Wi-Fi versus mobile data.
+- [Recommendations](docs/recommendations.md): what they are, and the Google sign-in setup.
 
 ## Develop
 

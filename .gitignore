@@ -19,6 +19,10 @@ client_secret*.json
 .credentials*
 token*.json
 
+# Stray downloads (pip download, builds)
+*.whl
+*.tar.gz
+
 # Local libraries and audio
 .trackdigger/
 *.mp3
