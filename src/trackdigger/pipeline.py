@@ -167,14 +167,33 @@ class Engine:
             self._run_lock.release()
         return job
 
-    def recommend(self, job: Job | None = None) -> Job:
+    def scan_genres(self, job: Job | None = None) -> Job:
+        """Work out each artist's genre, so recommendations can be asked for by genre."""
+        if not self._run_lock.acquire(blocking=False):
+            raise RuntimeError("A run is already in progress")
+        job = self.job = job or Job()
+        job.label, job.running, job.started_at = "Genres", True, now()
+        try:
+            self.recs.scan_genres(job)
+        except Stopped:
+            job.say("Stopped.")
+        except Exception as e:  # noqa: BLE001
+            log.debug("Genre scan failed", exc_info=True)
+            job.say(f"Genre scan stopped: {e}")
+        finally:
+            job.running = False
+            job.finished_at = now()
+            self._run_lock.release()
+        return job
+
+    def recommend(self, job: Job | None = None, genre: str | None = None) -> Job:
         """Look for new recommendations. Downloads nothing."""
         if not self._run_lock.acquire(blocking=False):
             raise RuntimeError("A run is already in progress")
         job = self.job = job or Job()
         job.label, job.running, job.started_at = "Recommendations", True, now()
         try:
-            self.recs.find(job)
+            self.recs.find(job, genre)
         except Stopped:
             job.say("Stopped.")
         except Exception as e:  # noqa: BLE001

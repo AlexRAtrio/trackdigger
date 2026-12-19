@@ -71,6 +71,13 @@ CREATE TABLE IF NOT EXISTS recommendations (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS artist_genres (
+    artist_key TEXT PRIMARY KEY,
+    artist TEXT NOT NULL,
+    genre TEXT NOT NULL,
+    tags TEXT,
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS seeds (
     video_id TEXT PRIMARY KEY,
     seeded_at TEXT NOT NULL
@@ -519,6 +526,21 @@ class State:
             "('written', 'approved', 'review', 'downloaded')"
         )
         return {f"{normalize(r['artist'])}|{normalize(r['title'] or r['yt_title'])}" for r in rows}
+
+    def set_artist_genre(self, artist: str, genre: str, tags: list[str] | None = None) -> None:
+        from .titles import normalize
+
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO artist_genres (artist_key, artist, genre, tags, updated_at) "
+                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(artist_key) DO UPDATE SET "
+                "genre = excluded.genre, tags = excluded.tags, updated_at = excluded.updated_at",
+                (normalize(artist), artist, genre, json.dumps(tags or []), now()),
+            )
+
+    def artist_genres(self) -> dict[str, str]:
+        """normalised artist -> genre, for every artist already scanned."""
+        return {r["artist_key"]: r["genre"] for r in self._all("SELECT * FROM artist_genres")}
 
     def mark_seeded(self, video_id: str) -> None:
         with self.tx() as c:

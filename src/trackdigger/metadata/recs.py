@@ -119,3 +119,55 @@ def related_artist_songs(
                 }
             )
     return out
+
+
+# Broad genres, most specific first. A tag such as "japanese city pop" lands in "city pop".
+BASE_GENRES = (
+    "city pop", "bossa nova", "k-pop", "j-pop", "hip hop", "hip-hop", "rap", "heavy metal",
+    "metal", "punk", "indie", "alternative", "rock", "pop", "folk", "country", "jazz", "blues",
+    "soul", "r&b", "funk", "reggae", "electronic", "house", "techno", "ambient", "classical",
+    "soundtrack", "latin", "disco", "singer-songwriter", "cantautore", "world",
+)  # fmt: skip
+_NOT_GENRES = {
+    "seen live", "american", "british", "italian", "french", "japanese", "german", "spanish",
+    "english", "male vocalists", "female vocalists", "favorites", "favourite", "all",
+    "usa", "uk", "united states", "male", "female", "00s", "90s", "80s", "70s", "60s", "50s",
+}  # fmt: skip
+
+
+def broad_genre(tag: str) -> str | None:
+    """Map a free-form tag to one broad genre, or None if it isn't a genre."""
+    t = tag.lower().strip()
+    if not t or t in _NOT_GENRES:
+        return None
+    for base in BASE_GENRES:
+        if base in t:
+            return {"hip-hop": "hip hop", "rap": "hip hop"}.get(base, base)
+    return t
+
+
+def artist_genres(http: Http, artist: str) -> list[str]:
+    """The genre tags people gave this artist, most popular first (MusicBrainz, then Deezer)."""
+    found = http.get_json(
+        f"{MB_API}/artist", {"query": f'artist:"{_lucene(artist)}"', "fmt": "json", "limit": 3}
+    )
+    for a in (found or {}).get("artists", []):
+        if not same_artist(a.get("name", ""), artist):
+            continue
+        tags = sorted(a.get("tags") or [], key=lambda t: -(t.get("count") or 0))
+        names = [t["name"] for t in tags if t.get("name")]
+        if names:
+            return names[:6]
+    # Fallback: the genre Deezer files this artist's first album under.
+    d = http.get_json(f"{DEEZER_API}/search/artist", {"q": artist, "limit": 5})
+    me = next(
+        (x for x in (d or {}).get("data", []) if same_artist(x.get("name", ""), artist)), None
+    )
+    if not me:
+        return []
+    albums = http.get_json(f"{DEEZER_API}/artist/{me['id']}/albums", {"limit": 1})
+    first = ((albums or {}).get("data") or [None])[0]
+    if not first:
+        return []
+    full = http.get_json(f"{DEEZER_API}/album/{first['id']}")
+    return [g["name"] for g in ((full or {}).get("genres") or {}).get("data", []) if g.get("name")]

@@ -426,3 +426,59 @@ def test_google_credentials_are_read_from_the_downloaded_json(settings, tmp_path
     assert YouTubeAuth(settings, tmp_path / "t.json").configured is (
         client_credentials(settings)[0] != ""
     )
+
+
+def test_genres_are_scanned_and_recommendations_can_be_asked_for_one_genre(
+    engine, backend, fake_sources, monkeypatch
+):
+    _library(engine, backend)
+    monkeypatch.setattr(
+        sources, "artist_genres", lambda http, artist: ["japanese city pop", "seen live"]
+    )
+    engine.scan_genres(Job())
+    assert engine.state.artist_genres() == {"calcutta": "city pop"}
+    assert engine.recs.genre_summary() == [{"genre": "city pop", "artists": 1, "songs": 2}]
+
+    engine.recommend(Job(), genre="rock")  # nobody here plays rock
+    assert engine.state.recommendations() == []
+    engine.recommend(Job(), genre="city pop")
+    assert {r["title"] for r in engine.state.recommendations()} >= {"Limonata", "Pesto"}
+
+
+def test_broad_genre_maps_tags_and_drops_non_genres():
+    assert sources.broad_genre("Japanese City Pop") == "city pop"
+    assert sources.broad_genre("seen live") is None
+    assert sources.broad_genre("indie folk") == "indie"
+    assert sources.broad_genre("shoegaze") == "shoegaze"
+
+
+def test_artist_genres_reads_musicbrainz_tags(tmp_path):
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "artists": [
+                    {
+                        "name": "Calcutta",
+                        "tags": [
+                            {"name": "indie pop", "count": 3},
+                            {"name": "italian", "count": 1},
+                        ],
+                    }
+                ]
+            },
+        )
+
+    assert sources.artist_genres(_http(handler, tmp_path), "Calcutta")[0] == "indie pop"
+
+
+def test_page_shows_genre_buttons_and_headings(
+    engine, backend, fake_sources, settings, monkeypatch
+):
+    _library(engine, backend)
+    monkeypatch.setattr(sources, "artist_genres", lambda http, artist: ["city pop"])
+    engine.scan_genres(Job())
+    engine.recommend(Job(), genre="city pop")
+    client = TestClient(create_app(settings, engine=engine))
+    page = client.get("/recommendations").text
+    assert "City Pop" in page and "1 artists, 2 songs" in page and "Limonata" in page

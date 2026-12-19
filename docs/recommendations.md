@@ -87,3 +87,16 @@ personal app with only you as user that doesn't need Google's review, though Goo
 | "YouTube's daily limit is used up" | Wait until tomorrow (it resets at midnight Pacific). |
 | "No matching video on YouTube" | Nothing suitable was found, so nothing was downloaded. It stays in a "not found" count. |
 | Similar songs "waiting for YouTube to be connected" | Connect YouTube; they are added on the next **Find recommendations**. |
+
+
+## By genre
+
+On the Recommendations page, **Scan genres** sorts your artists into broad genres (city pop, folk,
+country, rock…) using MusicBrainz tags, with Deezer as a fallback. It looks up one artist a second
+and only new artists on later scans, and you can stop it any time. Each genre then shows as a
+button with its number of artists and songs. Click one to find recommendations for that genre only:
+the rest of its albums, popular songs by its artists, and songs by similar artists. Results are
+grouped under their genre. Artists it can't classify are in **Other**.
+
+Songs you imported belong to no playlist, so similar-artist trial songs for them go to the
+`_recommendations` playlist of your first playlist.

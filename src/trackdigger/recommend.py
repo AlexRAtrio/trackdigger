@@ -35,6 +35,7 @@ MIN_OWNED_FOR_ALBUM = 2  # suggest the rest of an album once you have this many 
 MIN_OWNED_FOR_ARTIST = 2
 TOP_PER_ARTIST = 5
 SEEDS_PER_RUN = 8
+SEEDS_PER_GENRE_RUN = 12
 SIMILAR_PER_SEED = 3
 SIMILAR_MIN_MATCH = 0.3
 TRIAL_ADDS_PER_RUN = 20
@@ -101,12 +102,60 @@ class Recommender:
              "reason": reason, **extra}
         )  # fmt: skip
 
+    # genres ------------------------------------------------------------------------------
+
+    def _library_artists(self) -> dict[str, list[Track]]:
+        by_artist: dict[str, list[Track]] = {}
+        for t in self.state.tracks(status="written"):
+            if t.artist:
+                by_artist.setdefault(t.artist, []).append(t)
+        return by_artist
+
+    def scan_genres(self, job: Job) -> int:
+        """Work out a broad genre for every artist in the library (new artists only)."""
+        known = self.state.artist_genres()
+        todo = [a for a in self._library_artists() if normalize(a) not in known]
+        job.total += len(todo)
+        job.say(f"Looking up genres for {len(todo)} artists…")
+        for artist in todo:
+            job.checkpoint()
+            try:
+                tags = sources.artist_genres(self.engine.http, artist)
+            except Exception:  # noqa: BLE001 - offline: try again on the next scan
+                log.debug("Genre lookup failed for %s", artist, exc_info=True)
+                job.done += 1
+                continue
+            genre = next((g for g in map(sources.broad_genre, tags) if g), None)
+            self.state.set_artist_genre(artist, genre or "other", tags)
+            job.done += 1
+        job.say("Genres done.")
+        return len(todo)
+
+    def genre_summary(self) -> list[dict]:
+        """[{"genre", "artists", "songs"}], biggest first, for the genre buttons."""
+        genres = self.state.artist_genres()
+        out: dict[str, dict] = {}
+        for artist, songs in self._library_artists().items():
+            g = genres.get(normalize(artist))
+            if not g:
+                continue
+            row = out.setdefault(g, {"genre": g, "artists": 0, "songs": 0})
+            row["artists"] += 1
+            row["songs"] += len(songs)
+        return sorted(out.values(), key=lambda r: (r["genre"] == "other", -r["songs"]))
+
     # finding -----------------------------------------------------------------------------
 
-    def find(self, job: Job) -> int:
-        """Look for new suggestions and, if YouTube is connected, fill the trial playlists."""
+    def find(self, job: Job, genre: str | None = None) -> int:
+        """Look for new suggestions and, if YouTube is connected, fill the trial playlists.
+        With a genre, only artists of that genre are considered."""
         found = 0
         owned = self._owned()
+        self._only: set[str] | None = None
+        if genre:
+            genres = self.state.artist_genres()
+            self._only = {k for k, g in genres.items() if g == genre}
+            job.say(f"Genre: {genre} ({len(self._only)} artists)")
         job.say("Looking for the rest of your albums…")
         found += self._from_albums(job, owned)
         job.checkpoint()
@@ -119,9 +168,16 @@ class Recommender:
         job.say(f"Found {found} new suggestion{'s' if found != 1 else ''}.")
         return found
 
+    _only: set[str] | None = None  # the artists of the chosen genre; None means everyone
+
+    def _wanted(self, artist: str | None) -> bool:
+        return self._only is None or normalize(artist) in self._only
+
     def _from_albums(self, job: Job, owned: list[tuple[str, str]]) -> int:
         groups: dict[tuple[str, str], list[Track]] = {}
         for t in self.state.tracks(status="written"):
+            if not self._wanted(t.album_artist or t.artist):
+                continue
             if t.album and t.album != "Singles" and t.release_type != "compilation":
                 groups.setdefault((t.album_artist or t.artist or "", t.album), []).append(t)
         added = 0
@@ -150,7 +206,7 @@ class Recommender:
     def _from_artists(self, job: Job, owned: list[tuple[str, str]]) -> int:
         by_artist: dict[str, list[Track]] = {}
         for t in self.state.tracks(status="written"):
-            if t.artist:
+            if t.artist and self._wanted(t.artist):
                 by_artist.setdefault(t.artist, []).append(t)
         added = 0
         for artist, mine in by_artist.items():
@@ -180,7 +236,13 @@ class Recommender:
     def _from_similar(self, job: Job, owned: list[tuple[str, str]]) -> int:
         key = self.engine.settings.lastfm_key  # optional: Last.fm's API is paid now
         added = 0
-        for seed in self.state.least_recent_seeds(SEEDS_PER_RUN):
+        if self._only is None:
+            seeds = self.state.least_recent_seeds(SEEDS_PER_RUN)
+        else:
+            pool = self.state.least_recent_seeds(100000)
+            seeds = [s for s in pool if self._wanted(s.artist)][:SEEDS_PER_GENRE_RUN]
+        fallback = next(iter(self.state.playlists()), None)
+        for seed in seeds:
             job.checkpoint()
             n = 0
             if key:
@@ -192,7 +254,10 @@ class Recommender:
                     break
                 if s["match"] < SIMILAR_MIN_MATCH or self._is_owned(owned, s["artist"], s["title"]):
                     continue
-                playlist_id = self.state.playlist_of(seed.video_id)
+                # Imported songs belong to no playlist: use your first one for the trial songs.
+                playlist_id = self.state.playlist_of(seed.video_id) or (
+                    fallback.id if fallback else None
+                )
                 if playlist_id is None:
                     continue
                 if self._add(

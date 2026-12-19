@@ -348,12 +348,19 @@ def create_app(
                 },
             )
             g["items"].append(r)
+        genres = e.state.artist_genres()
+        from ..titles import normalize
+
+        for g in groups.values():
+            g["genre"] = genres.get(normalize(g["artist"]), "other")
+        ordered = sorted(groups.values(), key=lambda g: (g["genre"] == "other", g["genre"]))
         statuses = e.state.recommendations()
         counts: dict[str, int] = {}
         for r in statuses:
             counts[r["status"]] = counts.get(r["status"], 0) + 1
         return {
-            "groups": list(groups.values()),
+            "groups": ordered,
+            "genres": e.recs.genre_summary(),
             "waiting_similar": [r for r in proposed if r["kind"] == "similar"],
             "in_trial": [
                 {**r, "playlist": playlists.get(r["playlist_id"], "")}
@@ -375,11 +382,21 @@ def create_app(
         return page(request, "recommendations.html", **recs_context())
 
     @app.post("/recommendations/find", response_class=HTMLResponse)
-    def recommendations_find(request: Request):
+    def recommendations_find(request: Request, genre: Annotated[str, Form()] = ""):
         e = eng()
         if not e.job.running:
             job = e.job = Job(running=True)
-            threading.Thread(target=_safe_recommend, args=(e, job), daemon=True).start()
+            threading.Thread(
+                target=_safe_recommend, args=(e, job, genre or None), daemon=True
+            ).start()
+        return templates.TemplateResponse(request, "_job.html", {"job": e.job})
+
+    @app.post("/recommendations/genres", response_class=HTMLResponse)
+    def recommendations_genres(request: Request):
+        e = eng()
+        if not e.job.running:
+            job = e.job = Job(running=True)
+            threading.Thread(target=_safe_genres, args=(e, job), daemon=True).start()
         return templates.TemplateResponse(request, "_job.html", {"job": e.job})
 
     @app.post("/recommendations/act")
@@ -508,9 +525,17 @@ def _safe_run(engine: Engine, ids: list[int] | None, job: Job) -> None:
         engine.job.running = False
 
 
-def _safe_recommend(engine: Engine, job: Job) -> None:
+def _safe_genres(engine: Engine, job: Job) -> None:
     try:
-        engine.recommend(job)
+        engine.scan_genres(job)
+    except RuntimeError as e:
+        engine.job.say(str(e))
+        engine.job.running = False
+
+
+def _safe_recommend(engine: Engine, job: Job, genre: str | None = None) -> None:
+    try:
+        engine.recommend(job, genre)
     except RuntimeError as e:
         engine.job.say(str(e))
         engine.job.running = False
