@@ -440,7 +440,7 @@ def destination(e: Entry) -> str:
     if e.kind == "duplicate":
         return "(skipped)"
     return f"{library.safe_name(e.artist, 'Unknown Artist')}/" + (
-        library.safe_name(e.album) if e.album else "Singles"
+        library.safe_name(e.album) if e.album else ""
     )
 
 

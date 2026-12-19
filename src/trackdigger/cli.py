@@ -79,6 +79,14 @@ def cmd_import(args, settings: Settings) -> int:
     return 0
 
 
+def cmd_regroup(args, settings: Settings) -> int:
+    engine = _engine(settings)
+    engine.job.say = print  # type: ignore[method-assign]
+    moved = engine.regroup(engine.job)
+    print(f"{moved} song(s) moved.")
+    return 0
+
+
 def cmd_status(args, settings: Settings) -> int:
     engine = _engine(settings)
     print(f"Library: {settings.library}")
@@ -166,6 +174,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--preview", action="store_true", help="show what would happen, change nothing"
     )
     imp.set_defaults(func=cmd_import)
+
+    rg = sub.add_parser(
+        "regroup", help="move filed songs to where the current folder rules put them"
+    )
+    rg.set_defaults(func=cmd_regroup)
 
     st = sub.add_parser("status", help="show playlists and track counts")
     st.set_defaults(func=cmd_status)

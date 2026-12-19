@@ -23,7 +23,6 @@ from mutagen.id3 import (
 )
 
 UNKNOWN_ARTIST = "Unknown Artist"
-SINGLES = "Singles"
 _WINDOWS_RESERVED = {
     "CON",
     "PRN",
@@ -101,7 +100,7 @@ def album_dir(
 ) -> Path:
     folder_artist = safe_name(album_artist or artist, UNKNOWN_ARTIST)
     if not album:
-        return library / folder_artist / SINGLES
+        return library / folder_artist
     name = f"{album} ({year})" if year else album
     return library / folder_artist / safe_name(name)
 
@@ -118,20 +117,17 @@ def track_path(
     in_album_folder: bool = True,
     mix: bool = False,
 ) -> Path:
-    """Where a song goes. Songs outside an album folder go to Artist/Singles; their album tag
-    still names the album. Songs from an imported mix go to Mixes/<mix name>/."""
+    """Where a song goes. Songs outside an album folder sit directly in the artist's folder;
+    their album tag still names the album. Songs from an imported mix go to Mixes/<mix name>/."""
     if mix:
         stem = safe_name(f"{artist} - {title}" if artist else title)
         if track_no:
             stem = f"{track_no:02d} - {stem}"
         return library / "Mixes" / safe_name(album, "Mix") / f"{stem}.mp3"
     if not in_album_folder or not album:
-        # Singles live under the song's own artist, even when the album is by someone else.
+        # Loose songs live under the song's own artist, even when the album is by someone else.
         return (
-            library
-            / safe_name(artist or album_artist, UNKNOWN_ARTIST)
-            / SINGLES
-            / (f"{safe_name(title)}.mp3")
+            library / safe_name(artist or album_artist, UNKNOWN_ARTIST) / f"{safe_name(title)}.mp3"
         )
     folder = album_dir(library, artist, album, year, album_artist)
     stem = safe_name(title)

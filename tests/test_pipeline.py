@@ -62,7 +62,7 @@ def test_review_edit_trim_and_approve(engine, backend, settings):
     t = engine.approve(t.video_id)
     assert t.status == "written"
     out = Path(t.output_path)
-    assert out == engine.library / "Some Band" / "Singles" / "Obscure Song.mp3"
+    assert out == engine.library / "Some Band" / "Obscure Song.mp3"
     assert abs(audio.duration(out) - 6.5) < 0.3  # 3.5 s silence + 6 s tone, 3 s cut
 
     # Editing a written song moves its file and cleans up the old folder.
@@ -70,7 +70,7 @@ def test_review_edit_trim_and_approve(engine, backend, settings):
     t = engine.approve(t.video_id)
     new = Path(t.output_path)
     assert new == engine.library / "Some Band" / "Deep Cuts (2001)" / "03 - Obscure Song.mp3"
-    assert not out.exists() and not out.parent.exists()
+    assert not out.exists() and out.parent.exists()  # the artist folder stays, the song moved
     assert library.read_video_id(new) == "vid00000002"
 
 
@@ -238,7 +238,7 @@ def test_album_editions_share_a_folder_once_two_songs_arrive(engine, backend, se
     )
     t = engine.approve(a)
     # Only one song from the album so far: it waits in Singles, album tag intact.
-    assert Path(t.output_path) == engine.library / "Band" / "Singles" / "One.mp3"
+    assert Path(t.output_path) == engine.library / "Band" / "One.mp3"
     assert str(ID3(t.output_path)["TALB"]) == "Mainstream"
 
     engine.update(
@@ -263,7 +263,7 @@ def test_album_editions_share_a_folder_once_two_songs_arrive(engine, backend, se
     assert Path(t.output_path) == album_dir / "01 - One.mp3"
     assert (album_dir / "cover.jpg").exists()
     assert library.read_cover(album_dir / "01 - One.mp3")
-    assert not (engine.library / "Band" / "Singles").exists()
+    assert not (engine.library / "Band" / "One.mp3").exists()
 
 
 def test_singles_never_get_an_album_folder(engine, settings):
@@ -281,7 +281,7 @@ def test_singles_never_get_an_album_folder(engine, settings):
         },
     )
     t = engine.approve("vid00000001")
-    assert Path(t.output_path).parent == engine.library / "Calcutta" / "Singles"
+    assert Path(t.output_path).parent == engine.library / "Calcutta"
 
 
 def test_old_single_suffix_counts_as_single(engine, settings):
@@ -300,7 +300,7 @@ def test_old_single_suffix_counts_as_single(engine, settings):
         },
     )
     t = engine.approve("vid00000001")
-    assert Path(t.output_path) == engine.library / "Calcutta" / "Singles" / "Oroscopo.mp3"
+    assert Path(t.output_path) == engine.library / "Calcutta" / "Oroscopo.mp3"
 
 
 def test_a_filed_song_can_be_edited_and_re_written_or_sent_to_review(engine, backend, settings):
@@ -318,3 +318,22 @@ def test_a_filed_song_can_be_edited_and_re_written_or_sent_to_review(engine, bac
 
     t = engine.send_to_review("vid00000001")
     assert t.status == "review" and new.exists()  # the file stays until you approve again
+
+
+def test_regroup_lifts_old_singles_folder_songs_into_the_artist_folder(engine, settings):
+    settings.auto_approve = 1.01
+    engine.add_playlist(URL)
+    engine.run()
+    t = engine.state.get("vid00000002")
+    t.status = "approved"
+    t = engine.write(t)
+    new = Path(t.output_path)
+    # Put it where older versions filed it, then run the tidy-up.
+    old = new.parent / "Singles" / new.name
+    old.parent.mkdir()
+    new.rename(old)
+    t.output_path = str(old)
+    engine.state.save(t)
+    assert engine.regroup() == 1
+    assert Path(engine.state.get("vid00000002").output_path) == new
+    assert new.exists() and not old.parent.exists()

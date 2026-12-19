@@ -119,17 +119,16 @@ TrackDigger/
       cover.jpg
       01 - Plastic Love.mp3
   Some Artist/
-    Singles/
-      A Song Without An Album.mp3
+    A Song Without An Album.mp3
   .trackdigger/        state, audio cache and metadata cache (safe to exclude from sync)
 ```
 
 - An album gets its own folder once you have **two** of its songs (change it in Settings); until
-  then its songs wait in `Artist/Singles`, and move into the album folder automatically when the
+  then its songs sit directly in the `Artist` folder, and move into the album folder automatically when the
   second one arrives.
 - Editions are merged: "Mainstream", "Mainstream +" and "Mainstream (Deluxe Edition)" become one
   `Mainstream (2015)` folder and album tag, with the earliest year.
-- Singles and EPs released on their own go to `Artist/Singles`.
+- Singles and EPs released on their own sit directly in the `Artist` folder.
 
 Every MP3 carries its cover, artist, album artist, album, title, year and track number, plus the
 source video id. That's how reruns recognise songs that are already in the library.

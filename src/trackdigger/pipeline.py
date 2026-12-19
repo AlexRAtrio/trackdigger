@@ -621,7 +621,8 @@ class Engine:
         """(own album folder?, shared album name, shared year) for a track.
 
         Editions of an album share one name and the earliest year. An album gets a folder once
-        min_album_songs of its songs are in the library; until then its songs sit in Singles.
+        min_album_songs of its songs are in the library; until then its songs sit directly in the
+        artist's folder.
         """
         if track.release_type == "mix":
             return True, track.album, track.year
@@ -636,8 +637,8 @@ class Engine:
 
     def regroup(self, job: Job | None = None) -> int:
         """Move filed songs to where the grouping rules now put them (e.g. a second song from an
-        album arrived, so both move from Singles into the album's folder). Re-tags only what
-        changed and never re-encodes audio."""
+        album arrived, so both move from the artist's folder into the album's folder). Re-tags
+        only what changed and never re-encodes audio."""
         job = job or Job()
         groups = self._groups()
         moved = 0

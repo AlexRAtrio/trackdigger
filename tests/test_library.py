@@ -20,9 +20,9 @@ def test_track_paths():
     )
     assert p == lib / "Mariya Takeuchi" / "Variety (1984)" / "01 - Plastic Love.mp3"
     p = library.track_path(lib, artist="X", title="Y", album=None, year=None, track_no=None)
-    assert p == lib / "X" / "Singles" / "Y.mp3"
+    assert p == lib / "X" / "Y.mp3"
     p = library.track_path(lib, artist=None, title="Y", album=None, year=None, track_no=None)
-    assert p.parent.parent.name == library.UNKNOWN_ARTIST
+    assert p.parent.name == library.UNKNOWN_ARTIST
 
 
 def test_tags_round_trip(tmp_path):
