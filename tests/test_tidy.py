@@ -76,7 +76,7 @@ def test_proposals_are_stored_but_change_nothing_until_applied(engine, filed):
 
     engine.ai = ai.AIClient(key="sk-test", client=fake_client(handler))
     job = engine.ai_tidy(Job())
-    assert job.total == 2 and len(seen) == 2
+    assert job.total == 2 and job.unit == "requests" and len(seen) == 2
     kinds = sorted(p["kind"] for p in engine.state.ai_proposals())
     assert kinds == ["duplicate", "fix"]  # the artist group had no real variant besides "keep"
     assert all(p.exists() for p in before)

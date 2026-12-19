@@ -43,6 +43,7 @@ class Job:
     running: bool = False
     done: int = 0
     total: int = 0
+    unit: str = "songs"  # what done/total count, shown next to the progress
     lines: list[str] = field(default_factory=list)
     started_at: str | None = None
     finished_at: str | None = None

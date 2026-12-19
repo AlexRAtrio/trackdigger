@@ -53,8 +53,11 @@ def find(engine: Engine, job: Job) -> int:
     names = sorted(counts.items(), key=lambda kv: (normalize(kv[0]), kv[0]))
     chunks = [names[i : i + ai.ARTIST_BATCH] for i in range(0, len(names), ai.ARTIST_BATCH)]
     songs = [tracks[i : i + ai.BATCH] for i in range(0, len(tracks), ai.BATCH)]
-    job.total, job.done = len(chunks) + len(songs), 0
-    job.say(f"Checking {len(names)} artist names and {len(tracks)} songs with {engine.ai.model}.")
+    job.total, job.done, job.unit = len(chunks) + len(songs), 0, "requests"
+    job.say(
+        f"Checking {len(names)} artist names and {len(tracks)} songs with {engine.ai.model}, "
+        f"in {job.total} requests."
+    )
     for chunk in chunks:
         job.checkpoint()
         result = engine.ai.propose(ai.artist_prompt(chunk))
@@ -92,6 +95,7 @@ def find(engine: Engine, job: Job) -> int:
                 payload = {
                     "video_id": t.video_id,
                     "label": _label(t),
+                    "song": {"artist": t.artist, "title": t.title or t.yt_title, "album": t.album},
                     "was": {k: getattr(t, k) for k in change},
                     "set": change,
                 }

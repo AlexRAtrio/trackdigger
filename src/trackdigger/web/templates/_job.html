@@ -2,7 +2,7 @@
   {% if job.running %}
     <p class="row">
       <b>{{ "Paused" if job.paused else "Stopping…" if job.stop_requested else "Running…" }}</b>
-      {% if job.total %}<span>{{ job.done }} / {{ job.total }} songs</span>{% endif %}
+      {% if job.total %}<span>{{ job.done }} / {{ job.total }} {{ job.unit }}</span>{% endif %}
       <span class="grow"></span>
       {% if not job.stop_requested %}
         {% if job.paused %}

@@ -112,3 +112,20 @@ footer { text-align: center; color: var(--muted); font-size: .75rem; padding: 2r
 .qr svg { width: 160px; height: 160px; background: #0d1026; padding: 6px; border-radius: 8px; }
 .num { text-align: right; }
 .rec-group label { font-size: 1rem; color: var(--text); margin: 0; }
+
+/* Tidy with AI: proposals */
+.prop{display:flex;gap:.8rem;align-items:flex-start;padding:.7rem .9rem;margin:.5rem 0;border:1px solid var(--line,#33365a);border-radius:10px;background:rgba(255,255,255,.02);cursor:pointer}
+.prop:hover{background:rgba(255,255,255,.05)}
+.prop-body{min-width:0;flex:1}
+.prop .song{font-weight:600;margin-bottom:.35rem}
+.prop .chg,.prop .chips{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;margin:.25rem 0}
+.prop .fld{min-width:4.2rem;font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;opacity:.65}
+.prop .fld.keep{color:#6fcf97;opacity:1}.prop .fld.drop{color:#ff8a80;opacity:1}
+.prop .chip{padding:.15rem .55rem;border-radius:6px;overflow-wrap:anywhere}
+.prop .chip.old{background:rgba(255,100,100,.14);color:#ffb4ab;text-decoration:line-through;text-decoration-color:rgba(255,138,128,.6)}
+.prop .chip.new{background:rgba(80,200,130,.16);color:#8be0b0;font-weight:600}
+.prop .arrow{opacity:.6}
+.prop .why{margin-top:.4rem;font-size:.82rem;opacity:.6}
+.prop .song{display:flex;flex-wrap:wrap;gap:.2rem 1.4rem;margin-bottom:.5rem;padding-bottom:.5rem;border-bottom:1px solid rgba(255,255,255,.08)}
+.prop .song .part{display:flex;flex-direction:column;min-width:0}
+.prop .song .fld{min-width:0}

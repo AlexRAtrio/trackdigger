@@ -38,7 +38,9 @@ SYSTEM = (
     "albums, years or titles. A live, remix, cover, karaoke, acoustic or demo version is a "
     "different recording, so it is NOT a duplicate. Keep each artist's own spelling and "
     "language (for example 'Fito & Fitipaldis', 'Mark Knopfler'), and pick the most common, "
-    "most official form as the canonical one."
+    "most official form as the canonical one. Markers such as 'live', 'en directo', 'video "
+    "directo', 'acoustic', 'remix' or 'demo' say which recording it is, so they are never "
+    "leftovers to remove. If your own reason says you are not certain, do not report it."
 )
 
 

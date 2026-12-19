@@ -32,21 +32,32 @@
     {% if items %}
     <h2>{{ title }} <span class="muted">· {{ items | length }}</span></h2>
     {% for p in items %}
-    <div class="panel">
-      <label style="display:flex;gap:.6rem;align-items:flex-start"><input type="checkbox" name="ids" value="{{ p.id }}">
-        <span>
+    <label class="prop">
+      <input type="checkbox" name="ids" value="{{ p.id }}">
+      <div class="prop-body">
         {% if kind == "artist" %}
-          {% for v in p.payload["from"] %}<s>{{ v }}</s>{% if not loop.last %}, {% endif %}{% endfor %} → <b>{{ p.payload["to"] }}</b>
+          <div class="chips">
+            {% for v in p.payload["from"] %}<span class="chip old">{{ v }}</span>{% endfor %}
+            <span class="arrow">→</span><span class="chip new">{{ p.payload["to"] }}</span>
+          </div>
         {% elif kind == "fix" %}
-          {{ p.payload["label"] }}<br>
-          {% for k, v in p.payload["set"].items() %}<span class="muted">{{ k }}:</span> <s>{{ p.payload["was"][k] or "—" }}</s> → <b>{{ v }}</b>{% if not loop.last %} · {% endif %}{% endfor %}
+          {% if p.payload.get("song") %}
+          <div class="song">
+            <span class="part"><span class="fld">artist</span>{{ p.payload["song"]["artist"] or "—" }}</span>
+            <span class="part"><span class="fld">title</span>{{ p.payload["song"]["title"] }}</span>
+            <span class="part"><span class="fld">album</span>{{ p.payload["song"]["album"] or "—" }}</span>
+          </div>
+          {% else %}<div class="song">{{ p.payload["label"] }}</div>{% endif %}
+          {% for k, v in p.payload["set"].items() %}
+          <div class="chg"><span class="fld">{{ k }}</span><span class="chip old">{{ p.payload["was"][k] or "—" }}</span><span class="arrow">→</span><span class="chip new">{{ v }}</span></div>
+          {% endfor %}
         {% else %}
-          keep <b>{{ p.payload["keep_label"] }}</b><br>
-          delete {% for l in p.payload["drop_labels"] %}<s>{{ l }}</s>{% if not loop.last %}, {% endif %}{% endfor %}
+          <div class="chg"><span class="fld keep">keep</span><span class="chip new">{{ p.payload["keep_label"] }}</span></div>
+          {% for l in p.payload["drop_labels"] %}<div class="chg"><span class="fld drop">delete</span><span class="chip old">{{ l }}</span></div>{% endfor %}
         {% endif %}
-        <br><span class="muted" style="font-size:.85rem">{{ p.reason }}</span></span>
-      </label>
-    </div>
+        <div class="why">{{ p.reason }}</div>
+      </div>
+    </label>
     {% endfor %}
     {% endif %}
   {% endfor %}
