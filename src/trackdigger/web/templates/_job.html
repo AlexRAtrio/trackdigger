@@ -1,4 +1,4 @@
-<div id="job" {% if job.running %}hx-get="/job" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
+<div id="job" {% if job.running %}hx-get="/job?poll=1" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
   {% if job.running %}
     <p class="row">
       <b>{{ "Paused" if job.paused else "Stopping…" if job.stop_requested else "Running…" }}</b>

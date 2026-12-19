@@ -18,6 +18,12 @@ _JUNK_WORDS = (
     r"remaster(?:ed)?(?:\s+\d{4})?(?:\s+version)?|\d{4}\s+remaster(?:ed)?",
     r"explicit|clean(?:\s+version)?",
     r"free\s+download",
+    # Italian, Spanish, French and German video labels
+    r"(?:video|audio|videoclip|clip|lyric\s+video)\s+(?:ufficiale|oficial|officiel(?:le)?|offiziell)",
+    r"(?:con\s+)?testo|letra|paroles|songtext",
+    r"(?:official\s+)?(?:music\s+)?video\s+clip",
+    r"visual(?:\s+video)?",
+    r"prod\.?\s+(?:by\s+)?[^)\]]+",
 )
 _JUNK_ANY = re.compile(r"\b(?:" + "|".join(_JUNK_WORDS) + r")(?!\w)", re.IGNORECASE)
 
@@ -32,6 +38,14 @@ class _Junk:
 
 
 _JUNK = _Junk()
+# Brackets that name a TV show, a date or a broadcast: "(Musikladen 11.03.1982)".
+_DATED = re.compile(r"\b\d{1,2}[./-]\d{1,2}[./-](?:\d{2}|\d{4})\b")
+# Channels that belong to a label or a TV station rather than to the artist.
+_LABEL_CHANNEL = re.compile(
+    r"\b(?:dischi|records?|recordings|music|musica|musique|vevo|label|edizioni|entertainment|"
+    r"tv|channel|productions?|studios?|media|rai|radio|hits|official)\b",
+    re.IGNORECASE,
+)
 _BRACKETS = re.compile(r"[\(\[【「『]([^\)\]】」』]*)[\)\]】」』]")
 _SEPARATORS = re.compile(r"\s+[-–—~|]\s+|\s*[–—]\s*")
 _FEAT = re.compile(
@@ -47,16 +61,25 @@ class ParsedTitle:
     artist: str | None
     title: str
     featuring: str | None = None
+    # How the artist was found: "separator" ("Artist - Song"), "quoted", "hints" (YouTube's own
+    # music metadata), "query" (typed by the user) or "channel" (only the uploader's name).
+    how: str = "separator"
 
     @property
-    def query_artist(self) -> str | None:
-        return self.artist
+    def confidence(self) -> float:
+        """How sure we are of the artist and title from the video alone."""
+        if self.how in ("hints", "query"):
+            return 1.0
+        if self.how in ("separator", "quoted"):
+            return 0.9
+        return 0.0 if not self.artist else 0.6 if looks_like_label(self.artist) else 0.75
 
 
 def _strip_junk(text: str) -> str:
     def repl(m: re.Match) -> str:
         inner = m.group(1)
-        return "" if _JUNK.match(inner) or _FEAT.fullmatch(f"({inner})") else m.group(0)
+        junk = _JUNK.match(inner) or _FEAT.fullmatch(f"({inner})") or _DATED.search(inner)
+        return "" if junk else m.group(0)
 
     previous = None
     while previous != text:
@@ -77,6 +100,10 @@ def clean_channel(channel: str | None) -> str | None:
     return name or channel
 
 
+def looks_like_label(name: str | None) -> bool:
+    return bool(name and _LABEL_CHANNEL.search(name))
+
+
 def parse_title(video_title: str, channel: str | None = None) -> ParsedTitle:
     raw = video_title.strip()
     featuring = None
@@ -88,14 +115,14 @@ def parse_title(video_title: str, channel: str | None = None) -> ParsedTitle:
 
     quoted = _QUOTED.match(text)
     if quoted:
-        return ParsedTitle(quoted["artist"].strip(), quoted["title"].strip(), featuring)
+        return ParsedTitle(quoted["artist"].strip(), quoted["title"].strip(), featuring, "quoted")
 
     parts = _SEPARATORS.split(text, maxsplit=1)
     if len(parts) == 2 and parts[0].strip() and parts[1].strip():
         artist, title = parts[0].strip(), parts[1].strip()
         return ParsedTitle(artist, _strip_junk(title), featuring)
 
-    return ParsedTitle(clean_channel(channel), text, featuring)
+    return ParsedTitle(clean_channel(channel), text, featuring, "channel")
 
 
 def normalize(text: str | None) -> str:

@@ -28,7 +28,7 @@ from .titles import ParsedTitle
 log = logging.getLogger("trackdigger")
 
 PENDING = ("new", "failed", "downloaded")
-MIN_SILENCE_SUGGESTION = 1.5  # seconds
+MIN_SILENCE_SUGGESTION = 3.0  # seconds; shorter gaps are normal song intros and outros
 
 
 @dataclass
@@ -204,10 +204,11 @@ class Engine:
                 track.status = "downloaded"
                 track.error = None
                 self.state.save(track)
-            self._match(track, hints)
+            if not track.edited:  # a name the user typed is never replaced
+                self._match(track, hints)
             if not track.cuts and not track.suggestions:
                 track.suggestions = self.suggest(track)
-            ok = track.confidence is not None and track.confidence >= self.settings.auto_approve
+            ok = track.edited or (track.confidence or 0) >= self.settings.auto_approve
             track.status = "approved" if ok else "review"
             job.say(
                 f"  {track.artist or '?'} - {track.title or track.yt_title} "
@@ -236,20 +237,23 @@ class Engine:
             self.http, track.yt_title, track.yt_channel, track.duration, hints, query=query
         )
         track.candidates = [c.to_dict() for c in result.candidates]
-        best = result.best
-        if best:
-            self._apply_candidate(track, best)
-        else:
-            track.artist = result.parsed.artist
-            track.title = result.parsed.title
-            track.match_source = None
-            track.confidence = 0.0
+        # The name always comes from the video (or from the user), never from a search result.
+        track.artist = result.artist
+        track.title = result.title
+        track.confidence = result.confidence
+        self._apply_album(track, result.best)
+        if not result.best:
             track.cover_url = hints.get("thumbnail")
 
     @staticmethod
-    def _apply_candidate(track: Track, c: Candidate) -> None:
-        track.artist = c.artist or track.artist
-        track.title = c.title or track.title
+    def _apply_album(track: Track, c: Candidate | None) -> None:
+        """Take album details from a matched release. Never the artist or title."""
+        if c is None:
+            track.album = track.album_artist = track.release_type = None
+            track.year = track.track_no = None
+            track.cover_url = None
+            track.match_source = None
+            return
         album, kind = library.canonical_album(c.album)
         track.album = album
         track.release_type = c.release_type or kind
@@ -258,7 +262,14 @@ class Engine:
         track.track_no = c.track_no
         track.cover_url = c.cover_url
         track.match_source = c.source
-        track.confidence = c.score
+
+    @staticmethod
+    def _apply_candidate(track: Track, c: Candidate) -> None:
+        """The user picked a search result by hand: take all of it."""
+        track.artist = c.artist or track.artist
+        track.title = c.title or track.title
+        Engine._apply_album(track, c)
+        track.confidence = 1.0
 
     def suggest(self, track: Track) -> list[dict]:
         """Trims worth suggesting. They are only shown to the user, never applied."""
@@ -532,6 +543,7 @@ class Engine:
             track.cuts = audio.merge_cuts(cuts, track.duration)
         if fields or candidate is not None:
             track.match_source = track.match_source or "manual"
+            track.edited = True
         return self.state.save(track)
 
     def approve(self, video_id: str) -> Track:
@@ -554,6 +566,7 @@ class Engine:
         track = self.state.get(video_id)
         query = ParsedTitle((artist or "").strip() or None, title.strip())
         self._match(track, {}, query=query)
+        track.edited = True
         return self.state.save(track)
 
 

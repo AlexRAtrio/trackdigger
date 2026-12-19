@@ -88,3 +88,9 @@ def test_clear_failed_forget_and_suggestions(client, engine, backend):
 
     client.post("/track/vid00000002/forget", data={"back": "/library"})
     assert engine.state.counts()["skipped"] == 0
+
+
+def test_finished_run_reloads_the_page_so_counts_are_fresh(client, engine):
+    engine.run()
+    assert client.get("/job?poll=1").headers.get("HX-Refresh") == "true"
+    assert "HX-Refresh" not in client.get("/job").headers

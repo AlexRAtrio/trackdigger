@@ -75,7 +75,7 @@ class FakeBackend:
 
     DownloadError = RuntimeError
 
-    def __init__(self, playlists: dict[str, list[dict]], lead_silence: float = 1.5):
+    def __init__(self, playlists: dict[str, list[dict]], lead_silence: float = 3.5):
         self.playlists = playlists
         self.lead_silence = lead_silence
         self.downloads: list[str] = []

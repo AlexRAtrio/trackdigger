@@ -18,9 +18,13 @@ hike, or wherever streaming doesn't reach.
   intros or video outros. TrackDigger never cuts on its own: it *suggests* trims (long silences,
   non-music parts reported to [SponsorBlock](https://sponsor.ajay.app/)) for you to accept or
   ignore.
+- **Exactly your playlist.** Every song is the video you added, named from its own title
+  ("Artist - Song") or YouTube's music data. Searches never rename a song.
 - **Free metadata, no keys.** [MusicBrainz](https://musicbrainz.org) and the
-  [Cover Art Archive](https://coverartarchive.org) first, then Deezer and the iTunes Search API as
-  fallbacks. Unsure matches wait for a quick review instead of being written wrong.
+  [Cover Art Archive](https://coverartarchive.org) first, then Deezer and the iTunes Search API,
+  only to add the album, year, track number and cover. A result is used only when it is clearly the
+  same recording: covers, karaoke, live and remix versions and compilations are ignored. Songs whose
+  artist is unclear wait for a quick review instead of being written wrong.
 - **Yours, locally.** A small web UI that runs on your own computer (macOS, Windows, Linux). There's
   no server, no account and no tracking. Your library is an ordinary folder you can sync to your
   phone with any tool, such as [Syncthing](https://syncthing.net).
@@ -54,8 +58,8 @@ trackdigger          # opens the UI at http://127.0.0.1:8765
 
 1. In **Settings**, choose your library folder.
 2. In **Playlists**, paste a playlist link and press **Sync all**.
-3. Confident matches go straight into the library. The rest show up under **Review**, where you can
-   pick another match, edit tags, trim the audio and write the file.
+3. Songs with a clear name go straight into the library. The rest show up under **Review**, where
+   you can fix the name, pick an album, trim the audio and write the file.
 
 Songs that fail are retried on each sync until you **Skip** them (or **Clear all failed**). Removing
 a playlist clears its unfinished history; songs already in the library stay, and you can forget

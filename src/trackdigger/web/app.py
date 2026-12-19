@@ -122,11 +122,15 @@ def create_app(settings: Settings, engine: Engine | None = None) -> FastAPI:
         )
 
     @app.get("/job", response_class=HTMLResponse)
-    def job(request: Request):
+    def job(request: Request, poll: int = 0):
         e = eng()
-        return templates.TemplateResponse(
+        response = templates.TemplateResponse(
             request, "_job.html", {"job": e.job, "counts": e.state.counts()}
         )
+        if poll and not e.job.running:
+            # The run just ended: reload the page so every number on it is current.
+            response.headers["HX-Refresh"] = "true"
+        return response
 
     # review and library ----------------------------------------------------------------
 

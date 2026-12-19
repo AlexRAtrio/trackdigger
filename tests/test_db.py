@@ -76,6 +76,33 @@ def test_old_automatic_cuts_become_suggestions(tmp_path):
 
     state = State.for_library(tmp_path)
     a = state.get("a")
-    assert a.cuts == [] and a.suggestions[0]["end"] == 2.0
-    assert a.status == "approved"  # re-written uncut on the next sync
+    # The cut is gone, and the song is re-named, re-checked for trims and re-written uncut on
+    # the next sync.
+    assert a.cuts == [] and a.suggestions == []
+    assert a.status == "downloaded"
     assert state.get("b").suggestions == []
+
+
+def test_upgrade_renames_songs_from_their_videos_but_keeps_hand_typed_names(tmp_path):
+    import sqlite3
+
+    state = State.for_library(tmp_path)
+    pl = state.add_playlist("u")
+    state.sync_items(pl.id, entries("a", "b", "c"))
+    sql = "UPDATE tracks SET status = 'written', artist = ?, title = ?, match_source = ? "
+    state.conn.execute(sql + "WHERE video_id = 'a'", ("Italian Hitmakers", "Karaoke", "itunes"))
+    state.conn.execute(sql + "WHERE video_id = 'b'", ("My Artist", "My Title", "manual"))
+    state.conn.execute(sql + "WHERE video_id = 'c'", (None, "Song c", "manual"))
+    state.conn.execute("PRAGMA user_version = 1")
+    state.conn.commit()
+    state.close()
+    conn = sqlite3.connect(tmp_path / ".trackdigger" / "state.sqlite")
+    conn.execute("ALTER TABLE tracks DROP COLUMN edited")
+    conn.commit()
+    conn.close()
+
+    state = State.for_library(tmp_path)
+    assert state.get("a").status == "downloaded"  # matched by a search result: re-name it
+    b = state.get("b")
+    assert b.status == "written" and b.edited  # typed by hand: keep it
+    assert state.get("c").status == "downloaded"  # saved unchanged from the video title

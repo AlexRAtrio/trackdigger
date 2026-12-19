@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS tracks (
     cuts TEXT NOT NULL DEFAULT '[]',
     suggestions TEXT NOT NULL DEFAULT '[]',
     output_path TEXT,
+    edited INTEGER NOT NULL DEFAULT 0,
     added_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -83,6 +84,7 @@ TRACK_FIELDS = (
     "cuts",
     "suggestions",
     "output_path",
+    "edited",
     "added_at",
     "updated_at",
 )
@@ -117,6 +119,8 @@ class Track:
     # Trims TrackDigger thinks are worth a look: {"start", "end", "reason"}. Shown, never applied.
     suggestions: list[dict] = field(default_factory=list)
     output_path: str | None = None
+    # The user changed the name or album by hand: never re-name it automatically.
+    edited: bool = False
     added_at: str = field(default_factory=now)
     updated_at: str = field(default_factory=now)
 
@@ -130,6 +134,7 @@ class Track:
         data["candidates"] = json.loads(data["candidates"] or "[]")
         data["cuts"] = json.loads(data["cuts"] or "[]")
         data["suggestions"] = json.loads(data.get("suggestions") or "[]")
+        data["edited"] = bool(data.get("edited"))
         return cls(**data)
 
     def to_row(self) -> dict:
@@ -137,6 +142,7 @@ class Track:
         data["candidates"] = json.dumps(self.candidates)
         data["cuts"] = json.dumps(self.cuts)
         data["suggestions"] = json.dumps(self.suggestions)
+        data["edited"] = int(self.edited)
         return data
 
 
@@ -188,6 +194,42 @@ class State:
                         (json.dumps(sugg), status, r["video_id"]),
                     )
                 self.conn.execute("PRAGMA user_version = 1")
+            if "edited" not in cols:
+                self.conn.execute("ALTER TABLE tracks ADD COLUMN edited INTEGER NOT NULL DEFAULT 0")
+            if version < 2:
+                self._rename_from_videos()
+                self.conn.execute("PRAGMA user_version = 2")
+
+    def _rename_from_videos(self) -> None:
+        """0.3 and earlier took names from search results, which were sometimes wrong (a karaoke
+        cover, another artist). Queue every song for a fresh match from its video title on the
+        next sync. The audio is already downloaded, so this only re-names and re-files.
+
+        Songs the user named by hand are kept, unless the name still reads like the raw video
+        title (saved without changes)."""
+        rows = self.conn.execute(
+            "SELECT video_id, yt_title, yt_channel, artist, title, match_source FROM tracks "
+            "WHERE status IN ('review', 'approved', 'written')"
+        ).fetchall()
+        for r in rows:
+            if r["match_source"] == "manual":
+                raw = r["yt_title"].casefold()
+                untouched = (r["title"] or "").casefold() in raw and (
+                    not r["artist"]
+                    or r["artist"].casefold() in raw
+                    or r["artist"].casefold() in (r["yt_channel"] or "").casefold()
+                )
+                if not untouched:
+                    self.conn.execute(
+                        "UPDATE tracks SET edited = 1 WHERE video_id = ?", (r["video_id"],)
+                    )
+                    continue
+            # Trim suggestions are worked out again too, with the stricter 0.4 rules.
+            self.conn.execute(
+                "UPDATE tracks SET status = 'downloaded', suggestions = "
+                "CASE WHEN cuts = '[]' THEN '[]' ELSE suggestions END WHERE video_id = ?",
+                (r["video_id"],),
+            )
 
     @classmethod
     def for_library(cls, library: Path) -> State:

@@ -15,7 +15,7 @@
   <nav>
     {% set here = request.url.path %}
     <a href="/" class="{{ 'active' if here == '/' }}">Playlists</a>
-    <a href="/review" class="{{ 'active' if here.startswith('/review') or here.startswith('/track') }}">Review{% if counts.review + counts.suggested %}<span class="badge">{{ counts.review + counts.suggested }}</span>{% endif %}</a>
+    <a href="/review" class="{{ 'active' if here.startswith('/review') or here.startswith('/track') }}">Review{% if counts.review %}<span class="badge" title="Songs waiting for you to check their name">{{ counts.review }}</span>{% endif %}</a>
     <a href="/library" class="{{ 'active' if here == '/library' }}">Library</a>
     <a href="/settings" class="{{ 'active' if here == '/settings' }}">Settings</a>
   </nav>

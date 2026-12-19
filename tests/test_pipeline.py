@@ -63,7 +63,7 @@ def test_review_edit_trim_and_approve(engine, backend, settings):
     assert t.status == "written"
     out = Path(t.output_path)
     assert out == engine.library / "Some Band" / "Singles" / "Obscure Song.mp3"
-    assert abs(audio.duration(out) - 4.5) < 0.3
+    assert abs(audio.duration(out) - 6.5) < 0.3  # 3.5 s silence + 6 s tone, 3 s cut
 
     # Editing a written song moves its file and cleans up the old folder.
     engine.update(t.video_id, fields={"album": "Deep Cuts", "track_no": "3", "year": "2001"})
