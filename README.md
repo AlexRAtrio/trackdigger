@@ -171,4 +171,4 @@ uv venv && uv pip install -e ".[dev]"
 .venv/bin/ruff check .
 ```
 
-MIT licensed. See [LICENSE](LICENSE).
+Copyright (C) 2026 AlexRAtrio. TrackDigger is free software under the [GNU General Public License v3.0 or later](LICENSE), with no warranty.

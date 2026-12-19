@@ -7,7 +7,7 @@ name = "trackdigger"
 version = "0.8.0"
 description = "Build a platform-agnostic offline music library: tagged MP3s in artist/album folders, from playlists and long mixes."
 readme = "README.md"
-license = "MIT"
+license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [{ name = "AlexRAtrio" }]
