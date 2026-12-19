@@ -10,30 +10,62 @@
 </form>
 {% if preview %}
   {% set k = preview.kinds %}
+  <form method="post" action="/import/run">
+  <input type="hidden" name="folder" value="{{ folder }}">
   <h2>{{ preview.total }} files found</h2>
   <ul>
     <li><b>{{ k.artist|length }}</b> go under {{ preview.artists }} artists</li>
-    <li><b>{{ k.mix|length }}</b> go to Mixes (no clear artist)</li>
+    <li><b>{{ k.mix|length }}</b> go to Mixes, in {{ preview.mixes|length }} folders (you can give a folder its own artist below)</li>
     <li><b>{{ k.review|length }}</b> need a look in Review</li>
-    <li><b>{{ k.duplicate|length }}</b> skipped as duplicates</li>
+    <li><b>{{ k.duplicate|length }}</b> look like duplicates (tick any you want to keep below)</li>
     <li><b>{{ preview.convert }}</b> converted to MP3</li>
   </ul>
-  {% for name, label in [("review", "Will wait for review"), ("duplicate", "Skipped as duplicates"), ("mix", "Mixes"), ("artist", "Filed by artist")] %}
+
+  {% if preview.mixes %}
+  <details open>
+    <summary><b>Mixes</b> ({{ preview.mixes|length }} folders). Tick a folder to file its songs under one artist instead.</summary>
+    <table>
+      {% for key, files in preview.mixes %}
+      <tr>
+        <td><label><input type="checkbox" name="own" value="{{ loop.index0 }}"> own artist</label></td>
+        <td><input type="hidden" name="folder_{{ loop.index0 }}" value="{{ key }}">
+            <input type="text" name="name_{{ loop.index0 }}" value="{{ files[0].mix }}" size="28"></td>
+        <td>{{ key }} <span class="muted">({{ files|length }} songs: {{ files[:3]|map(attribute="title")|join(", ") }}{% if files|length > 3 %}…{% endif %})</span></td>
+      </tr>
+      {% endfor %}
+    </table>
+  </details>
+  {% endif %}
+
+  {% if k.duplicate %}
+  <details open>
+    <summary><b>Possible duplicates</b> ({{ k.duplicate|length }}). Tick a song to import it anyway.</summary>
+    <table>
+      {% for e in k.duplicate %}
+      <tr>
+        <td><input type="checkbox" name="keep" value="{{ e.rel|join('/') }}"></td>
+        <td>{{ e.rel|join("/") }}<br><span class="muted">{{ "%d:%02d"|format((e.duration or 0)//60, (e.duration or 0)%60) }} · {{ (e.size/1048576)|round(1) }} MB</span></td>
+        <td class="muted">{{ e.artist or "?" }} – {{ e.title }}<br>{% if e.duplicate_of %}same as {{ e.duplicate_of.relative_to(preview.root) }}{% else %}{{ e.reason }}{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </details>
+  {% endif %}
+
+  {% for name, label in [("review", "Will wait for review"), ("artist", "Filed by artist")] %}
     {% if k[name] %}
     <details {% if name == "review" %}open{% endif %}>
       <summary>{{ label }} ({{ k[name]|length }})</summary>
       <table>
-        {% for e in k[name][:40] %}
+        {% for e in k[name][:60] %}
         <tr><td>{{ e.rel|join("/") }}</td><td>→ {{ preview.dest(e) }}</td><td class="muted">{{ e.artist or "?" }} – {{ e.title }}</td><td class="muted">{{ e.reason }}</td></tr>
         {% endfor %}
       </table>
-      {% if k[name]|length > 40 %}<p class="muted">…and {{ k[name]|length - 40 }} more.</p>{% endif %}
+      {% if k[name]|length > 60 %}<p class="muted">…and {{ k[name]|length - 60 }} more.</p>{% endif %}
     </details>
     {% endif %}
   {% endfor %}
-  <form method="post" action="/import/run" class="row">
-    <input type="hidden" name="folder" value="{{ folder }}">
-    <button class="primary">Import {{ preview.total - k.duplicate|length }} songs</button>
+  <p><button class="primary">Import the songs as shown above</button></p>
   </form>
 {% endif %}
 <div id="job-area">{% include "_job.html" %}</div>

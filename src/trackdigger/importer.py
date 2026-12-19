@@ -442,3 +442,29 @@ def destination(e: Entry) -> str:
     return f"{library.safe_name(e.artist, 'Unknown Artist')}/" + (
         library.safe_name(e.album) if e.album else "Singles"
     )
+
+
+def folder_key(e: Entry) -> str:
+    """Identifies the folder a mix song sits in, for the per-folder choices in the preview."""
+    return "/".join(e.folder)
+
+
+def apply_overrides(
+    entries: list[Entry], keep: set[str] | None = None, artists: dict[str, str] | None = None
+) -> None:
+    """Apply the choices made in the preview.
+
+    keep: relative paths ("a/b.mp3") of songs flagged as duplicates that should be imported anyway.
+    artists: mix folder -> artist; every song of that folder is filed under the artist instead.
+    """
+    keep = keep or set()
+    artists = {k: v.strip() for k, v in (artists or {}).items() if v and v.strip()}
+    for e in entries:
+        if e.kind == "duplicate" and "/".join(e.rel) in keep:
+            e.kind = "artist" if e.artist else "review"
+            e.reason = "you chose to keep this copy"
+            e.duplicate_of = None
+        if e.kind == "mix" and folder_key(e) in artists:
+            e.kind, e.artist = "artist", artists[folder_key(e)]
+            e.album = e.album_artist = e.mix = None
+            e.confidence, e.reason = 1.0, "you chose this artist for the folder"

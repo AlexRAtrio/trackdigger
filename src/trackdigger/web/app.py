@@ -292,24 +292,38 @@ def create_app(
         entries = eng().import_preview(path)
         kinds = {k: [e for e in entries if e.kind == k] for k in ("artist", "mix", "review")}
         kinds["duplicate"] = [e for e in entries if e.kind == "duplicate"]
+        mixes: dict[str, list] = {}
+        for e in kinds["mix"]:
+            mixes.setdefault(importer.folder_key(e), []).append(e)
         summary = {
             "total": len(entries),
             "convert": sum(1 for e in entries if e.convert and e.kind != "duplicate"),
             "kinds": kinds,
             "artists": len({e.artist for e in kinds["artist"]}),
             "dest": importer.destination,
+            "root": path,
+            "mixes": list(mixes.items()),
         }
         return page(request, "import.html", **import_context(folder, preview=summary))
 
     @app.post("/import/run", response_class=HTMLResponse)
-    def import_run(request: Request, folder: str = Form(...)):
+    async def import_run(request: Request):
+        form = await request.form()
+        folder = str(form.get("folder", ""))
         path = Path(folder.strip()).expanduser()
         e = eng()
         if not path.is_dir():
             return page(request, "import.html", **import_context(folder, error="Not a folder."))
+        keep = {str(v) for v in form.getlist("keep")}
+        artists = {
+            str(form.get(f"folder_{i}")): str(form.get(f"name_{i}", ""))
+            for i in (str(v) for v in form.getlist("own"))
+        }
         if not e.job.running:
             job = e.job = Job(running=True)
-            threading.Thread(target=_safe_import, args=(e, path, job), daemon=True).start()
+            threading.Thread(
+                target=_safe_import, args=(e, path, job, keep, artists), daemon=True
+            ).start()
         return page(request, "import.html", **import_context(folder))
 
     # recommendations -------------------------------------------------------------------
@@ -502,9 +516,11 @@ def _safe_recommend(engine: Engine, job: Job) -> None:
         engine.job.running = False
 
 
-def _safe_import(engine: Engine, folder: Path, job: Job) -> None:
+def _safe_import(
+    engine: Engine, folder: Path, job: Job, keep: set[str], artists: dict[str, str]
+) -> None:
     try:
-        engine.import_folder(folder, job)
+        engine.import_folder(folder, job, keep=keep, artists=artists)
     except RuntimeError as e:
         engine.job.say(str(e))
         engine.job.running = False

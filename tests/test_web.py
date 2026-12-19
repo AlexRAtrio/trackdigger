@@ -116,3 +116,27 @@ def test_import_preview_page(client, tmp_path):
     r = client.post("/import/preview", data={"folder": str(tmp_path / "old")})
     assert r.status_code == 200 and "1 files found" in r.text and "Pink Floyd" in r.text
     assert "Not a folder" in client.post("/import/preview", data={"folder": "/nope"}).text
+
+
+def test_import_run_takes_your_choices(client, engine, tmp_path):
+    import time
+
+    from tests.test_importer import _mp3
+
+    old = tmp_path / "old"
+    _mp3(old / "citypop" / "chill mix" / "Some Song.mp3", freq=600)
+    _mp3(old / "citypop" / "chill mix" / "Other Song.mp3", freq=700)
+    page = client.post("/import/preview", data={"folder": str(old)}).text
+    assert "own artist" in page and "citypop/chill mix" in page
+    client.post(
+        "/import/run",
+        data={"folder": str(old), "own": "0", "folder_0": "citypop/chill mix", "name_0": "Nobuo"},
+    )
+    for _ in range(100):
+        if not engine.job.running:
+            break
+        time.sleep(0.1)
+    assert any(
+        p.parts[0] == "Nobuo"
+        for p in (q.relative_to(engine.library) for q in engine.library.rglob("*.mp3"))
+    )

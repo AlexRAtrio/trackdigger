@@ -96,3 +96,23 @@ def test_mp3_is_copied_not_re_encoded(engine, tmp_path):
     out = next(engine.library.rglob("Song One.mp3"))
     assert out.read_bytes()[10:] != b""  # tagged and present
     assert importer.content_id(src) == engine.state.tracks()[0].video_id
+
+
+def test_preview_choices_keep_duplicates_and_name_mix_artists(engine, tmp_path):
+    old = _old_folder(tmp_path)
+    entries = engine.import_preview(old)
+    dup = next(e for e in entries if e.kind == "duplicate")
+    importer.apply_overrides(
+        entries, keep={"/".join(dup.rel)}, artists={"citypop/chill mix": "Chill Artist"}
+    )
+    assert dup.kind == "artist"
+    songs = [e for e in entries if e.folder == ("citypop", "chill mix")]
+    assert songs and all(e.kind == "artist" and e.artist == "Chill Artist" for e in songs)
+
+    engine.import_folder(
+        old, keep={"/".join(dup.rel)}, artists={"citypop/chill mix": "Chill Artist"}
+    )
+    files = [p.relative_to(engine.library).as_posix() for p in engine.library.rglob("*.mp3")]
+    assert any(f.startswith("Chill Artist/") for f in files)
+    assert not any(f.startswith("Mixes/") for f in files)
+    assert sum("Time" in f for f in files) == 3  # studio, live and the copy you chose to keep

@@ -463,7 +463,13 @@ class Engine:
         ]
         return importer.plan(importer.scan(folder), owned)
 
-    def import_folder(self, folder: Path, job: Job | None = None) -> Job:
+    def import_folder(
+        self,
+        folder: Path,
+        job: Job | None = None,
+        keep: set[str] | None = None,
+        artists: dict[str, str] | None = None,
+    ) -> Job:
         """Copy songs from an existing folder into the library. The folder itself is never
         changed. Songs already imported are skipped, so reruns only handle new files."""
         if not self._run_lock.acquire(blocking=False):
@@ -473,6 +479,7 @@ class Engine:
         try:
             job.say(f"Reading {folder}")
             entries = self.import_preview(folder)
+            importer.apply_overrides(entries, keep, artists)
             todo = [e for e in entries if e.kind != "duplicate"]
             skipped = len(entries) - len(todo)
             job.total += len(todo)
