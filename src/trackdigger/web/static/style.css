@@ -71,6 +71,7 @@ footer { text-align: center; color: var(--muted); font-size: .75rem; padding: 2r
 /* library */
 .lib-bar { margin-bottom: 1rem; }
 .lib-bar input[type=search] { min-width: 240px; }
+.lib-bar select { padding: .5rem .6rem; width: auto; }
 .seg { display: inline-flex; }
 .seg button { border-radius: 0; }
 .seg button:first-child { border-radius: 6px 0 0 6px; }
@@ -87,9 +88,16 @@ footer { text-align: center; color: var(--muted); font-size: .75rem; padding: 2r
 .lib-table th[data-sort] { cursor: pointer; user-select: none; white-space: nowrap; }
 .lib-table th[data-sort]:hover, .lib-table th.sorted { color: var(--text); }
 .lib-table th[data-sort]::after { content: attr(data-dir); margin-left: .25rem; color: var(--cyan); }
-.lib-table .num { text-align: right; }
+.lib-table .num { text-align: right; white-space: nowrap; }
+.lib-table td, .lib-table th { padding: .35rem .4rem; vertical-align: middle; }
+.lib-table td.clip { max-width: 13rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-table td.title { min-width: 12rem; }
+.lib-table td:nth-last-child(2) { white-space: nowrap; }
 .lib-table td a.to-artist, .lib-table td a.to-album { color: var(--text); }
-.lib-table td a.to-artist:hover, .lib-table td a.to-album:hover { color: var(--cyan); }
+.lib-table td a.to-genre { color: var(--muted); }
+.lib-table td a.to-artist:hover, .lib-table td a.to-album:hover, .lib-table td a.to-genre:hover { color: var(--cyan); }
+#lib-songs { overflow-x: auto; }
+.lib-table { width: 100%; }
 .lib-table tr.playing td { background: #241f52; }
 .lib-table .play { padding: .1rem .45rem; }
 .album-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 1rem; }

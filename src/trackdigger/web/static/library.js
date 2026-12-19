@@ -29,8 +29,9 @@
   }
 
   const NUMERIC = new Set(["year", "no", "length"]);
+  const SORT_KEY = { genre: "genreSort" };
   function key(r, field) {
-    const v = r.dataset[field];
+    const v = r.dataset[SORT_KEY[field] || field];
     return NUMERIC.has(field) ? Number(v) || 0 : fold(v);
   }
   function compare(a, b) {
@@ -105,6 +106,8 @@
     if (!r) return;
     if (e.target.closest(".to-artist")) {
       e.preventDefault(); state.artist = r.dataset.artist; state.album = ""; render();
+    } else if (e.target.closest(".to-genre")) {
+      e.preventDefault(); state.genre = r.dataset.genre; render();
     } else if (e.target.closest(".to-album")) {
       e.preventDefault(); state.artist = r.dataset.artist; state.album = r.dataset.album; render();
     } else if (e.target.closest(".play")) {

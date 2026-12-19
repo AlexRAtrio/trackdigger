@@ -40,6 +40,7 @@
           <th data-sort="title">Title</th>
           <th data-sort="artist">Artist</th>
           <th data-sort="album">Album</th>
+          <th data-sort="genre">Genre</th>
           <th data-sort="year" class="num">Year</th>
           <th data-sort="no" class="num">#</th>
           <th data-sort="length" class="num">Length</th>
@@ -52,11 +53,12 @@
             data-title="{{ t.title or '' }}" data-artist="{{ t.album_artist or t.artist or '' }}"
             data-track-artist="{{ t.artist or '' }}" data-album="{{ t.album or 'Singles' }}"
             data-year="{{ t.year or '' }}" data-no="{{ t.track_no or '' }}"
-            data-length="{{ (t.duration or 0)|int }}" data-added="{{ t.added_at }}" data-genre="{{ genre_of.get(t.video_id, '') or '-' }}">
+            data-length="{{ (t.duration or 0)|int }}" data-added="{{ t.added_at }}" data-genre="{{ genre_of.get(t.video_id, '') or '-' }}" data-genre-sort="{{ genre_of.get(t.video_id, '') }}">
           <td><button class="play small" title="Play">▶</button></td>
-          <td><a href="/track/{{ t.video_id }}">{{ t.title }}</a>{% if t.album_artist and t.artist and t.artist != t.album_artist %} <span class="muted">· {{ t.artist }}</span>{% endif %}</td>
-          <td><a href="#" class="to-artist">{{ t.album_artist or t.artist or "?" }}</a></td>
-          <td><a href="#" class="to-album">{{ t.album or "Singles" }}</a></td>
+          <td class="title"><a href="/track/{{ t.video_id }}">{{ t.title }}</a>{% if t.album_artist and t.artist and t.artist != t.album_artist %} <span class="muted">· {{ t.artist }}</span>{% endif %}</td>
+          <td class="clip"><a href="#" class="to-artist">{{ t.album_artist or t.artist or "?" }}</a></td>
+          <td class="clip"><a href="#" class="to-album">{{ t.album or "—" }}</a></td>
+          <td class="clip"><a href="#" class="to-genre">{{ genre_of.get(t.video_id) or "—" }}</a></td>
           <td class="num muted">{{ t.year or "" }}</td>
           <td class="num muted">{{ t.track_no or "" }}</td>
           <td class="num muted">{{ t.duration|mmss if t.duration else "" }}</td>
