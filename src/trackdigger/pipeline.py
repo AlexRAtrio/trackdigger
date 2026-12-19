@@ -23,7 +23,9 @@ from .config import Settings
 from .db import State, Track, now
 from .metadata import Http, match
 from .metadata.sources import Candidate
+from .recommend import Recommender
 from .titles import ParsedTitle
+from .ytauth import YouTubeAuth
 
 log = logging.getLogger("trackdigger")
 
@@ -110,6 +112,8 @@ class Engine:
         self.cache_dir = self.library / ".trackdigger" / "audio"
         self.job = Job()
         self._run_lock = threading.Lock()
+        self.auth = YouTubeAuth(settings)
+        self.recs = Recommender(self)
 
     # runs ------------------------------------------------------------------------------
 
@@ -142,6 +146,8 @@ class Engine:
             try:
                 for pid in ids:
                     self._sync_playlist(pid, job)
+                # Only songs you approved under Recommendations, never anything else.
+                self.recs.download_approved(job)
                 self._write_approved(job)
                 if self.regroup(job):
                     job.say("Re-organised album folders.")
@@ -160,6 +166,25 @@ class Engine:
             self._run_lock.release()
         return job
 
+    def recommend(self, job: Job | None = None) -> Job:
+        """Look for new recommendations. Downloads nothing."""
+        if not self._run_lock.acquire(blocking=False):
+            raise RuntimeError("A run is already in progress")
+        job = self.job = job or Job()
+        job.label, job.running, job.started_at = "Recommendations", True, now()
+        try:
+            self.recs.find(job)
+        except Stopped:
+            job.say("Stopped.")
+        except Exception as e:  # noqa: BLE001
+            log.debug("Recommendations failed", exc_info=True)
+            job.say(f"Recommendations stopped: {e}")
+        finally:
+            job.running = False
+            job.finished_at = now()
+            self._run_lock.release()
+        return job
+
     def _sync_playlist(self, playlist_id: int, job: Job) -> None:
         pl = self.state.get_playlist(playlist_id)
         job.say(f"Listing {pl.title or pl.url}")
@@ -168,6 +193,9 @@ class Engine:
         except yt.DownloadError as e:
             job.say(f"Could not list {pl.url}: {e}")
             return
+        accepted = self.state.mark_trial_accepted(e["id"] for e in listing.entries)
+        if accepted:
+            job.say(f"{accepted} song(s) you moved here from a _recommendations playlist")
         new, removed = self.state.sync_items(playlist_id, listing.entries)
         self.state.mark_run(playlist_id, listing.title)
         job.say(
@@ -205,7 +233,10 @@ class Engine:
                 track.error = None
                 self.state.save(track)
             if not track.edited:  # a name the user typed is never replaced
-                self._match(track, hints)
+                named = None
+                if track.origin == "recommendation" and track.artist and track.title:
+                    named = ParsedTitle(track.artist, track.title)  # the name you approved
+                self._match(track, hints, query=named)
             if not track.cuts and not track.suggestions:
                 track.suggestions = self.suggest(track)
             ok = track.edited or (track.confidence or 0) >= self.settings.auto_approve

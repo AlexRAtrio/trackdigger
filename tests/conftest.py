@@ -80,6 +80,8 @@ class FakeBackend:
         self.lead_silence = lead_silence
         self.downloads: list[str] = []
         self.sponsor: dict[str, list[list[float]]] = {}
+        self.search_results: dict[str, list[dict]] = {}
+        self.searches: list[str] = []
 
     def list_playlist(self, url, cookies=None):
         return PlaylistListing(title=f"Playlist {url[-1]}", entries=list(self.playlists[url]))
@@ -96,8 +98,15 @@ class FakeBackend:
                 raise Cancelled("Stopped") from e
         self.downloads.append(video_id)
         path = make_tone(Path(dest_dir) / f"{video_id}.m4a", 6.0, lead_silence=self.lead_silence)
-        entry = next(e for es in self.playlists.values() for e in es if e["id"] == video_id)
+        entry = next(
+            (e for es in self.playlists.values() for e in es if e["id"] == video_id),
+            {"title": video_id},
+        )
         return Download(path=path, info={"title": entry["title"], "duration": 7.5})
+
+    def search(self, query, cookies=None, n=5):
+        self.searches.append(query)
+        return self.search_results.get(query, [])
 
     def sponsorblock_segments(self, video_id, *a, **k):
         return self.sponsor.get(video_id, [])

@@ -101,3 +101,5 @@ footer { text-align: center; color: var(--muted); font-size: .75rem; padding: 2r
 .player audio { width: min(420px, 50%); }
 @media (max-width: 760px) { .lib { grid-template-columns: 1fr; } .lib-artists { position: static; max-height: 200px; } }
 .qr svg { width: 160px; height: 160px; background: #0d1026; padding: 6px; border-radius: 8px; }
+.num { text-align: right; }
+.rec-group label { font-size: 1rem; color: var(--text); margin: 0; }

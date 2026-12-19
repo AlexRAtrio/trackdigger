@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
@@ -36,6 +37,10 @@ class Settings:
     # Suggest (never apply) trims for long silences and SponsorBlock's non-music parts.
     suggest_silence: bool = True
     suggest_sponsorblock: bool = True
+    # Recommendations. The keys live only in this settings file, never in the library or repo.
+    lastfm_key: str = ""
+    google_client_id: str = ""
+    google_client_secret: str = ""
 
     @property
     def library(self) -> Path:
@@ -62,4 +67,6 @@ def save_settings(settings: Settings, path: Path | None = None) -> Path:
     path = path or config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(asdict(settings), indent=2), encoding="utf-8")
+    with contextlib.suppress(OSError):  # it can hold API keys: readable by you only
+        path.chmod(0o600)
     return path

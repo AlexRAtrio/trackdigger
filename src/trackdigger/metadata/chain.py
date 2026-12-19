@@ -232,3 +232,9 @@ def cover_fallback(best: Candidate, candidates: list[Candidate]) -> str | None:
         if best.album and c.album and similarity(best.album, c.album) >= 0.85:
             return c.cover_url
     return None
+
+
+# Used by the recommendation code to judge YouTube search results the same way.
+same_artist = _same_artist
+same_title = _same_title
+VARIANT_WORDS = _VARIANTS

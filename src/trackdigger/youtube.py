@@ -178,6 +178,17 @@ def search_first(query: str, cookies: str | None = None) -> dict | None:
     return entries[0] if entries else None
 
 
+def search(query: str, cookies: str | None = None, n: int = 5) -> list[dict]:
+    """The first n YouTube results for a query (no API quota used)."""
+    opts = {**_base_opts(cookies), "extract_flat": True, "skip_download": True}
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(f"ytsearch{n}:{query}", download=False)
+    except yt_dlp.utils.DownloadError as e:
+        raise DownloadError(_friendly(str(e))) from e
+    return [e for e in (info.get("entries") or []) if e and e.get("id")]
+
+
 def sponsorblock_segments(
     video_id: str,
     categories: tuple[str, ...] = ("music_offtopic",),

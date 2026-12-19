@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Recommendations · TrackDigger{% endblock %}
+{% block content %}
+<h1>Recommendations</h1>
+<p class="muted">Suggestions are never downloaded on their own, and they never mix with your playlists. Songs you <b>approve</b> are downloaded on the next Sync. Songs from <b>wider discovery</b> go to a separate <code>_recommendations</code> playlist on YouTube for you to try.</p>
+{% if request.query_params.get("error") %}<p class="notice">{{ request.query_params.get("error") }}</p>{% endif %}
+{% if yt_error %}<p class="notice">{{ yt_error }}</p>{% endif %}
+
+<div class="panel">
+  <div class="row">
+    <form hx-post="/recommendations/find" hx-target="#job" hx-swap="outerHTML">
+      <button class="primary" {{ 'disabled' if job.running }}>Find recommendations</button>
+    </form>
+    <span class="muted">Last.fm: {% if has_lastfm %}<b class="conf high">key set</b>{% else %}<b class="conf low">no key</b> (Settings){% endif %}</span>
+    <span class="muted">YouTube:
+      {% if yt_connected %}<b class="conf high">connected</b>
+        <form method="post" action="/recommendations/disconnect" style="display:inline"><button class="small">Disconnect</button></form>
+      {% elif yt_logging_in %}<b class="conf mid">waiting for you to sign in in the other tab…</b>
+      {% elif yt_configured %}<form method="post" action="/recommendations/connect" style="display:inline"><button class="small primary">Connect YouTube</button></form>
+      {% else %}<b class="conf low">not set up</b> (Settings → Recommendations, see docs/recommendations.md){% endif %}
+    </span>
+  </div>
+  {% include "_job.html" %}
+</div>
+
+<h2>From your library</h2>
+{% if groups %}
+<form method="post" action="/recommendations/act">
+  <div class="row" style="margin-bottom:.6rem">
+    <button class="primary" name="action" value="approve">Download selected</button>
+    <button name="action" value="reject">Not interested</button>
+    <span class="muted">Tick the songs you want, then choose.</span>
+  </div>
+  {% for g in groups %}
+  <div class="panel rec-group">
+    <div class="row">
+      <label style="display:inline"><input type="checkbox" onclick="this.closest('.rec-group').querySelectorAll('input[name=ids]').forEach(c => c.checked = this.checked)"> <b>{{ g.artist }}{% if g.album %} · {{ g.album }}{% endif %}</b></label>
+      <span class="muted">{{ "Rest of the album" if g.kind == "album" else "Popular songs by this artist" }}</span>
+    </div>
+    <table>
+      {% for r in g["items"] %}
+      <tr>
+        <td style="width:2rem"><input type="checkbox" name="ids" value="{{ r.id }}" aria-label="Select {{ r.title }}"></td>
+        <td>{{ r.title }}{% if r.album and g.kind == "artist" %} <span class="muted">· {{ r.album }}</span>{% endif %}</td>
+        <td class="muted num">{{ r.duration|mmss if r.duration else "" }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% endfor %}
+</form>
+{% else %}
+<div class="panel muted">Nothing waiting. Press <b>Find recommendations</b>: it looks for the rest of albums you have and popular songs by artists you have two or more songs from.</div>
+{% endif %}
+
+{% if approved %}
+<h2>Approved, downloading on the next Sync</h2>
+<div class="panel"><table>{% for r in approved %}
+  <tr><td>{{ r.artist }} – {{ r.title }}</td><td class="muted">{{ r.album or "" }}</td>
+  <td class="num"><form method="post" action="/recommendations/act"><input type="hidden" name="ids" value="{{ r.id }}"><button class="small" name="action" value="reject">Cancel</button></form></td></tr>
+{% endfor %}</table></div>
+{% endif %}
+
+<h2>Wider discovery: trial on YouTube</h2>
+<div class="panel">
+  {% if in_trial %}
+    <p class="muted">Added to your <code>_recommendations</code> playlist{{ "s" if (in_trial|map(attribute="playlist")|unique|list|length) > 1 }}. Move the ones you like into the real playlist and press Sync.</p>
+    <table>{% for r in in_trial %}
+      <tr>
+        <td><a href="https://www.youtube.com/watch?v={{ r.yt_video_id }}" target="_blank" rel="noopener">{{ r.artist }} – {{ r.title }}</a></td>
+        <td class="muted">{{ r.reason }}</td>
+        <td class="muted">{{ r.playlist }}_recommendations</td>
+        <td class="num"><form method="post" action="/recommendations/act"><input type="hidden" name="ids" value="{{ r.id }}"><button class="small" name="action" value="reject" title="Never suggest this again">Not interested</button></form></td>
+      </tr>
+    {% endfor %}</table>
+  {% else %}
+    <p class="muted">Nothing in a trial playlist yet.{% if not has_lastfm %} Add a Last.fm key in Settings.{% endif %}{% if not yt_connected %} Connect YouTube to fill the playlists.{% endif %}</p>
+  {% endif %}
+  {% if waiting_similar %}<p class="muted">{{ waiting_similar|length }} similar song(s) are waiting for YouTube to be connected.</p>{% endif %}
+  <p class="muted">So far: {{ rec_counts.get("accepted", 0) }} moved into a playlist, {{ rec_counts.get("downloaded", 0) }} downloaded from your approvals, {{ rec_counts.get("rejected", 0) }} rejected{% if rec_counts.get("not_found") %}, {{ rec_counts.get("not_found") }} not found on YouTube{% endif %}.</p>
+</div>
+{% endblock %}

@@ -48,8 +48,32 @@ CREATE TABLE IF NOT EXISTS tracks (
     suggestions TEXT NOT NULL DEFAULT '[]',
     output_path TEXT,
     edited INTEGER NOT NULL DEFAULT 0,
+    origin TEXT NOT NULL DEFAULT 'playlist',
     added_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS recommendations (
+    id INTEGER PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL,
+    artist TEXT NOT NULL,
+    title TEXT NOT NULL,
+    album TEXT,
+    year INTEGER,
+    duration REAL,
+    reason TEXT NOT NULL,
+    playlist_id INTEGER,
+    seed_id TEXT,
+    status TEXT NOT NULL DEFAULT 'proposed',
+    yt_video_id TEXT,
+    yt_title TEXT,
+    note TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS seeds (
+    video_id TEXT PRIMARY KEY,
+    seeded_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS playlist_items (
     playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
@@ -85,6 +109,7 @@ TRACK_FIELDS = (
     "suggestions",
     "output_path",
     "edited",
+    "origin",
     "added_at",
     "updated_at",
 )
@@ -121,6 +146,9 @@ class Track:
     output_path: str | None = None
     # The user changed the name or album by hand: never re-name it automatically.
     edited: bool = False
+    # Where the song came from: "playlist" (what you added to a YouTube playlist) or
+    # "recommendation" (something you approved in Recommendations). Never mixed up.
+    origin: str = "playlist"
     added_at: str = field(default_factory=now)
     updated_at: str = field(default_factory=now)
 
@@ -153,6 +181,7 @@ class Playlist:
     title: str | None
     added_at: str
     last_run_at: str | None
+    rec_playlist_id: str | None = None
 
 
 class State:
@@ -196,6 +225,13 @@ class State:
                 self.conn.execute("PRAGMA user_version = 1")
             if "edited" not in cols:
                 self.conn.execute("ALTER TABLE tracks ADD COLUMN edited INTEGER NOT NULL DEFAULT 0")
+            if "origin" not in cols:
+                self.conn.execute(
+                    "ALTER TABLE tracks ADD COLUMN origin TEXT NOT NULL DEFAULT 'playlist'"
+                )
+            pl_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(playlists)")}
+            if "rec_playlist_id" not in pl_cols:
+                self.conn.execute("ALTER TABLE playlists ADD COLUMN rec_playlist_id TEXT")
             if version < 2:
                 self._rename_from_videos()
                 self.conn.execute("PRAGMA user_version = 2")
@@ -381,7 +417,7 @@ class State:
     def orphans(self) -> list[Track]:
         """Tracks that belong to no playlist at all (e.g. after removing a playlist)."""
         rows = self._all(
-            "SELECT t.* FROM tracks t WHERE NOT EXISTS "
+            "SELECT t.* FROM tracks t WHERE t.origin = 'playlist' AND NOT EXISTS "
             "(SELECT 1 FROM playlist_items p WHERE p.video_id = t.video_id)"
         )
         return [Track.from_row(r) for r in rows]
@@ -398,6 +434,142 @@ class State:
         with self.tx() as c:
             c.execute("DELETE FROM playlist_items WHERE video_id = ?", (video_id,))
             c.execute("DELETE FROM tracks WHERE video_id = ?", (video_id,))
+
+    def add_track(self, track: Track) -> bool:
+        """Insert a new track. False if that video is already known."""
+        row = track.to_row()
+        cols = ", ".join(row)
+        marks = ", ".join("?" for _ in row)
+        with self.tx() as c:
+            cur = c.execute(
+                f"INSERT OR IGNORE INTO tracks ({cols}) VALUES ({marks})", tuple(row.values())
+            )
+            return bool(cur.rowcount)
+
+    # recommendations -----------------------------------------------------------------------
+
+    def add_recommendation(self, rec: dict) -> int | None:
+        """Remember a suggestion. Returns its id, or None if that song was suggested before."""
+        stamp = now()
+        row = {
+            "kind": rec["kind"],
+            "key": rec["key"],
+            "artist": rec["artist"],
+            "title": rec["title"],
+            "album": rec.get("album"),
+            "year": rec.get("year"),
+            "duration": rec.get("duration"),
+            "reason": rec["reason"],
+            "playlist_id": rec.get("playlist_id"),
+            "seed_id": rec.get("seed_id"),
+            "status": rec.get("status", "proposed"),
+            "yt_video_id": rec.get("yt_video_id"),
+            "yt_title": rec.get("yt_title"),
+            "created_at": stamp,
+            "updated_at": stamp,
+        }
+        cols = ", ".join(row)
+        marks = ", ".join("?" for _ in row)
+        with self.tx() as c:
+            cur = c.execute(
+                f"INSERT OR IGNORE INTO recommendations ({cols}) VALUES ({marks})",
+                tuple(row.values()),
+            )
+            return cur.lastrowid if cur.rowcount else None
+
+    def recommendations(self, status=None, kind=None) -> list[dict]:
+        sql, where, args = "SELECT * FROM recommendations", [], []
+        if status is not None:
+            statuses = [status] if isinstance(status, str) else list(status)
+            where.append(f"status IN ({', '.join('?' for _ in statuses)})")
+            args += statuses
+        if kind is not None:
+            where.append("kind = ?")
+            args.append(kind)
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        return [
+            dict(r) for r in self._all(sql + " ORDER BY artist COLLATE NOCASE, album, id", args)
+        ]
+
+    def get_recommendation(self, rec_id: int) -> dict:
+        row = self._one("SELECT * FROM recommendations WHERE id = ?", (rec_id,))
+        if row is None:
+            raise KeyError(rec_id)
+        return dict(row)
+
+    def update_recommendation(self, rec_id: int, **fields) -> None:
+        fields["updated_at"] = now()
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        with self.tx() as c:
+            c.execute(f"UPDATE recommendations SET {sets} WHERE id = ?", (*fields.values(), rec_id))
+
+    def set_recommendations(self, ids: Iterable[int], status: str, only_from=None) -> None:
+        for i in ids:
+            rec = self.get_recommendation(i)
+            if only_from is None or rec["status"] in only_from:
+                self.update_recommendation(i, status=status)
+
+    def owned_keys(self) -> set[str]:
+        """Normalised "artist|title" of every song already in the library or on its way."""
+        from .titles import normalize
+
+        rows = self._all(
+            "SELECT artist, title, yt_title FROM tracks WHERE status IN "
+            "('written', 'approved', 'review', 'downloaded')"
+        )
+        return {f"{normalize(r['artist'])}|{normalize(r['title'] or r['yt_title'])}" for r in rows}
+
+    def mark_seeded(self, video_id: str) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO seeds (video_id, seeded_at) VALUES (?, ?) "
+                "ON CONFLICT(video_id) DO UPDATE SET seeded_at = excluded.seeded_at",
+                (video_id, now()),
+            )
+
+    def least_recent_seeds(self, limit: int) -> list[Track]:
+        rows = self._all(
+            "SELECT t.* FROM tracks t LEFT JOIN seeds s ON s.video_id = t.video_id "
+            "WHERE t.status = 'written' AND t.artist IS NOT NULL AND t.title IS NOT NULL "
+            "ORDER BY s.seeded_at IS NOT NULL, s.seeded_at, t.added_at LIMIT ?",
+            (limit,),
+        )
+        return [Track.from_row(r) for r in rows]
+
+    def playlist_of(self, video_id: str) -> int | None:
+        row = self._one(
+            "SELECT playlist_id FROM playlist_items WHERE video_id = ? AND removed = 0 "
+            "ORDER BY playlist_id LIMIT 1",
+            (video_id,),
+        )
+        return row["playlist_id"] if row else None
+
+    def set_rec_playlist(self, playlist_id: int, yt_playlist_id: str) -> None:
+        with self.tx() as c:
+            c.execute(
+                "UPDATE playlists SET rec_playlist_id = ? WHERE id = ?",
+                (yt_playlist_id, playlist_id),
+            )
+
+    def rec_playlist(self, playlist_id: int) -> str | None:
+        row = self._one("SELECT rec_playlist_id FROM playlists WHERE id = ?", (playlist_id,))
+        return row["rec_playlist_id"] if row else None
+
+    def mark_trial_accepted(self, video_ids: Iterable[str]) -> int:
+        """A song from a *_recommendations trial playlist was moved into a real playlist."""
+        ids = list(video_ids)
+        if not ids:
+            return 0
+        marks = ", ".join("?" for _ in ids)
+        rows = self._all(
+            "SELECT id FROM recommendations WHERE status = 'in_trial' "
+            f"AND yt_video_id IN ({marks})",
+            ids,
+        )
+        for r in rows:
+            self.update_recommendation(r["id"], status="accepted")
+        return len(rows)
 
     def with_suggestions(self) -> list[Track]:
         rows = self._all(

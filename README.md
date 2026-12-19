@@ -28,9 +28,12 @@ hike, or wherever streaming doesn't reach.
 - **Yours, locally.** A small web UI that runs on your own computer (macOS, Windows, Linux). There's
   no server, no account and no tracking. Your library is an ordinary folder. The **Phone** tab sets up
   [Syncthing](https://syncthing.net) to copy it to your phone ([step by step](docs/phone-sync.md)).
+- **Recommendations, kept apart.** The rest of your albums and popular songs by your artists wait for
+  your approval. Similar songs go to a separate `_recommendations` YouTube playlist to try first
+  ([setup](docs/recommendations.md)). Nothing downloads without your say-so.
 
-> **Status:** early (phase 1). Coming next: splitting long mixes into tracks, and suggestions for
-> the rest of an album or artist.
+> **Status:** early. Playlist to library, browsing, phone sync and recommendations work. Coming
+> next: importing an existing music folder, and splitting long mixes into tracks.
 
 ## Install
 

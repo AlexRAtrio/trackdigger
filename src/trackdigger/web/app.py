@@ -10,6 +10,7 @@ import json
 import threading
 import webbrowser
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, HTTPException, Request
@@ -26,6 +27,7 @@ from ..phonesync import (
     install_hint,
 )
 from ..pipeline import Engine, Job
+from ..ytauth import AuthError
 
 HERE = Path(__file__).parent
 BROWSERS = ["", "chrome", "firefox", "safari", "edge", "brave", "chromium", "opera", "vivaldi"]
@@ -273,6 +275,90 @@ def create_app(
             raise HTTPException(404, "Audio not downloaded yet")
         return FileResponse(t.source_path)
 
+    # recommendations -------------------------------------------------------------------
+
+    def recs_context() -> dict:
+        e = eng()
+        playlists = {p.id: p.title or p.url for p in e.state.playlists()}
+        proposed = e.state.recommendations(status="proposed")
+        groups: dict[tuple, dict] = {}
+        for r in proposed:
+            if r["kind"] == "similar":
+                continue
+            key = (r["kind"], r["artist"], r["album"] if r["kind"] == "album" else "")
+            g = groups.setdefault(
+                key,
+                {
+                    "kind": r["kind"],
+                    "artist": r["artist"],
+                    "album": r["album"] if r["kind"] == "album" else None,
+                    "reason": r["reason"] if r["kind"] == "album" else r["reason"],
+                    "items": [],
+                },
+            )
+            g["items"].append(r)
+        statuses = e.state.recommendations()
+        counts: dict[str, int] = {}
+        for r in statuses:
+            counts[r["status"]] = counts.get(r["status"], 0) + 1
+        return {
+            "groups": list(groups.values()),
+            "waiting_similar": [r for r in proposed if r["kind"] == "similar"],
+            "in_trial": [
+                {**r, "playlist": playlists.get(r["playlist_id"], "")}
+                for r in statuses
+                if r["status"] == "in_trial"
+            ],
+            "approved": [r for r in statuses if r["status"] == "approved"],
+            "rec_counts": counts,
+            "has_lastfm": bool(e.settings.lastfm_key),
+            "yt_configured": e.auth.configured,
+            "yt_connected": e.auth.connected,
+            "yt_error": e.auth.login_error,
+            "yt_logging_in": e.auth.logging_in,
+        }
+
+    @app.get("/recommendations", response_class=HTMLResponse)
+    def recommendations(request: Request):
+        return page(request, "recommendations.html", **recs_context())
+
+    @app.post("/recommendations/find", response_class=HTMLResponse)
+    def recommendations_find(request: Request):
+        e = eng()
+        if not e.job.running:
+            job = e.job = Job(running=True)
+            threading.Thread(target=_safe_recommend, args=(e, job), daemon=True).start()
+        return templates.TemplateResponse(request, "_job.html", {"job": e.job})
+
+    @app.post("/recommendations/act")
+    def recommendations_act(
+        action: str = Form(...), ids: Annotated[list[int] | None, Form()] = None
+    ):
+        e = eng()
+        ids = ids or []
+        if action == "approve":
+            e.state.set_recommendations(ids, "approved", only_from=("proposed", "not_found"))
+        elif action == "reject":
+            e.state.set_recommendations(
+                ids, "rejected", only_from=("proposed", "approved", "in_trial", "not_found")
+            )
+        else:
+            raise HTTPException(400)
+        return RedirectResponse("/recommendations", status_code=303)
+
+    @app.post("/recommendations/connect")
+    def youtube_connect(request: Request):
+        try:
+            url = eng().auth.start_login(str(request.base_url) + "recommendations")
+        except AuthError as err:
+            return RedirectResponse(f"/recommendations?error={quote(str(err))}", status_code=303)
+        return RedirectResponse(url, status_code=303)
+
+    @app.post("/recommendations/disconnect")
+    def youtube_disconnect():
+        eng().auth.disconnect()
+        return RedirectResponse("/recommendations", status_code=303)
+
     # phone sync ------------------------------------------------------------------------
 
     def sync_client() -> Syncthing | None:
@@ -338,6 +424,9 @@ def create_app(
         min_album_songs: int = Form(2),
         suggest_silence: bool = Form(False),
         suggest_sponsorblock: bool = Form(False),
+        lastfm_key: str = Form(""),
+        google_client_id: str = Form(""),
+        google_client_secret: str = Form(""),
     ):
         e = eng()
         if e.job.running:
@@ -351,6 +440,9 @@ def create_app(
         s.min_album_songs = max(1, min_album_songs)
         s.suggest_silence = suggest_silence
         s.suggest_sponsorblock = suggest_sponsorblock
+        s.lastfm_key = lastfm_key.strip()
+        s.google_client_id = google_client_id.strip()
+        s.google_client_secret = google_client_secret.strip()
         save_settings(s)
         if library_changed:
             e.state.close()
@@ -363,6 +455,14 @@ def create_app(
 def _safe_run(engine: Engine, ids: list[int] | None, job: Job) -> None:
     try:
         engine.run(ids, job=job)
+    except RuntimeError as e:
+        engine.job.say(str(e))
+        engine.job.running = False
+
+
+def _safe_recommend(engine: Engine, job: Job) -> None:
+    try:
+        engine.recommend(job)
     except RuntimeError as e:
         engine.job.say(str(e))
         engine.job.running = False

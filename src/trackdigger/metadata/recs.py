@@ -1,0 +1,93 @@
+"""Where recommendations come from. All free: MusicBrainz and Deezer need no key, Last.fm needs a
+free API key. Each function returns plain dicts and an empty list when a service is unreachable.
+"""
+
+from __future__ import annotations
+
+from ..titles import similarity
+from .chain import same_artist
+from .http import Http
+from .sources import CAA, DEEZER_API, MB_API, _lucene
+
+LASTFM_API = "https://ws.audioscrobbler.com/2.0/"
+
+
+def album_tracks(http: Http, artist: str, album: str) -> dict | None:
+    """An official album: {"title", "year", "cover", "tracks": [{"title", "no", "seconds"}]}."""
+    query = f'release:"{_lucene(album)}" AND artist:"{_lucene(artist)}" AND status:official'
+    found = http.get_json(f"{MB_API}/release", {"query": query, "fmt": "json", "limit": 8})
+    releases = [
+        r
+        for r in (found or {}).get("releases", [])
+        if similarity(r.get("title"), album) >= 0.9
+        and (r.get("release-group") or {}).get("primary-type", "Album") in ("Album", "EP")
+        and "Compilation" not in ((r.get("release-group") or {}).get("secondary-types") or [])
+    ]
+    if not releases:
+        return None
+    # The earliest official release is the original album, not a reissue.
+    releases.sort(key=lambda r: r.get("date") or "9999")
+    rel = releases[0]
+    full = http.get_json(f"{MB_API}/release/{rel['id']}", {"inc": "recordings", "fmt": "json"})
+    if not full:
+        return None
+    tracks = []
+    for medium in full.get("media", []):
+        for t in medium.get("tracks", []):
+            tracks.append(
+                {
+                    "title": t.get("title", ""),
+                    "no": t.get("position"),
+                    "seconds": (t["length"] / 1000) if t.get("length") else None,
+                }
+            )
+    year = (rel.get("date") or "")[:4]
+    rg = (rel.get("release-group") or {}).get("id")
+    return {
+        "title": rel.get("title", album),
+        "year": int(year) if year.isdigit() else None,
+        "tracks": tracks,
+        "cover": f"{CAA}/release-group/{rg}/front-500" if rg else None,
+    }
+
+
+def artist_top_tracks(http: Http, artist: str, limit: int = 10) -> list[dict]:
+    """An artist's most played songs on Deezer: [{"title", "album", "seconds"}]."""
+    found = http.get_json(f"{DEEZER_API}/search/artist", {"q": artist, "limit": 5})
+    match = next(
+        (a for a in (found or {}).get("data", []) if same_artist(a.get("name", ""), artist)), None
+    )
+    if not match:
+        return []
+    top = http.get_json(f"{DEEZER_API}/artist/{match['id']}/top", {"limit": limit})
+    return [
+        {
+            "title": t.get("title_short") or t.get("title", ""),
+            "album": (t.get("album") or {}).get("title"),
+            "seconds": t.get("duration"),
+            "artist": (t.get("artist") or {}).get("name") or artist,
+        }
+        for t in (top or {}).get("data", [])
+    ]
+
+
+def similar_tracks(http: Http, key: str, artist: str, title: str, limit: int = 8) -> list[dict]:
+    """Last.fm's "similar songs": [{"artist", "title", "match"}], best first."""
+    data = http.get_json(
+        LASTFM_API,
+        {
+            "method": "track.getSimilar",
+            "artist": artist,
+            "track": title,
+            "api_key": key,
+            "format": "json",
+            "limit": limit,
+            "autocorrect": 1,
+        },
+    )
+    out = []
+    for t in ((data or {}).get("similartracks") or {}).get("track", []):
+        name, who = t.get("name"), (t.get("artist") or {}).get("name")
+        if name and who:
+            out.append({"artist": who, "title": name, "match": float(t.get("match") or 0)})
+    return out

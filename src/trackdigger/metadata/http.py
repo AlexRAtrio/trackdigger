@@ -21,6 +21,7 @@ RATE_LIMITS = {
     "musicbrainz.org": 1.1,  # MusicBrainz allows ~1 request/second per client
     "itunes.apple.com": 3.0,  # roughly 20 requests/minute
     "api.deezer.com": 0.2,
+    "ws.audioscrobbler.com": 0.25,  # Last.fm asks for no more than ~5 requests/second
 }
 
 
