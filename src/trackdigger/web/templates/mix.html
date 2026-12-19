@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}{{ t.yt_title }} · Split mix · TrackDigger{% endblock %}
+{% block content %}
+<p><a href="/review">← Review</a></p>
+<h1>{{ t.yt_title }}</h1>
+<p class="muted">{{ t.yt_channel or "" }} · {{ t.duration|mmss }} · cut points proposed from <b>{{ mix.source }}</b></p>
+{% if request.query_params.get("error") %}<p class="notice">{{ request.query_params.get("error") }}</p>{% endif %}
+{% if mix.hint %}<p class="notice">{{ mix.hint }}</p>{% endif %}
+
+<form method="post" action="/mix/{{ t.video_id }}/split" id="mix-form">
+  <input type="hidden" name="parts" id="parts">
+  <div class="panel">
+    <div id="wave"></div>
+    <p class="row" style="margin-top:.6rem">
+      <button type="button" id="play">▶ Play</button>
+      <button type="button" id="cut-here" title="Start a new song at the playhead">Cut at playhead</button>
+      <span class="grow"></span>
+      <span class="muted" id="count"></span>
+    </p>
+    <p class="muted">Each coloured area is one song. Drag an area's edges to move a cut point, or click one to hear it. Gaps between areas are dropped (talking, dead air). Nothing is cut until you press <b>Split into songs</b>.</p>
+  </div>
+
+  <h2>Songs</h2>
+  <div class="panel">
+    <div class="row" style="margin-bottom:.6rem">
+      <label style="display:inline">Artist for all songs without one</label>
+      <input id="fill-artist" placeholder="e.g. Mark Knopfler" style="max-width:16rem">
+      <button type="button" id="fill-btn" class="small">Fill in</button>
+    </div>
+    <table id="parts-table">
+      <thead><tr><th>#</th><th>Start</th><th>End</th><th>Artist</th><th>Title</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <p class="row">
+    <button class="primary" id="split-btn">Split into songs</button>
+    <span class="muted">Songs with an artist and a title are looked up and filed. The others wait in Review.</span>
+    <span class="grow"></span>
+    <button type="submit" formaction="/mix/{{ t.video_id }}/keep" formnovalidate class="danger" title="It is not a mix: treat it as one song">Keep as one song</button>
+  </p>
+</form>
+
+<script src="/static/vendor/wavesurfer.min.js"></script>
+<script src="/static/vendor/wavesurfer-regions.min.js"></script>
+<script>
+(() => {
+  const COLORS = ["rgba(124,58,237,0.30)", "rgba(34,211,238,0.28)"];
+  let parts = {{ mix.parts|tojson }};
+  const ws = WaveSurfer.create({
+    container: "#wave", height: 120, waveColor: "#7c3aed", progressColor: "#22d3ee",
+    cursorColor: "#fbbf24", url: "/audio/{{ t.video_id }}", normalize: true,
+  });
+  const regions = ws.registerPlugin(WaveSurfer.Regions.create());
+  const tbody = document.querySelector("#parts-table tbody");
+  const fmt = s => { s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + (s % 60).toFixed(1).padStart(4, "0"); };
+  const parse = v => { const p = String(v).trim().split(":").map(Number); if (p.some(isNaN)) return NaN; return p.reduce((a, x) => a * 60 + x, 0); };
+  let syncing = false;
+
+  function drawRegions() {
+    syncing = true;
+    regions.clearRegions();
+    parts.forEach((p, i) => regions.addRegion({ id: "p" + i, start: p.start, end: p.end, color: COLORS[i % 2], drag: false, resize: true, content: String(i + 1) }));
+    syncing = false;
+  }
+  function drawTable() {
+    tbody.innerHTML = "";
+    parts.forEach((p, i) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td>${i + 1}</td>
+        <td><input class="t" data-k="start" value="${fmt(p.start)}" size="7"></td>
+        <td><input class="t" data-k="end" value="${fmt(p.end)}" size="7"></td>
+        <td><input data-k="artist" placeholder="artist"></td>
+        <td><input data-k="title" placeholder="title (empty: name it in Review)"></td>
+        <td class="row"><button type="button" class="small" data-a="play">▶</button>
+          <button type="button" class="small" data-a="merge" title="Join with the previous song">⇤</button>
+          <button type="button" class="small danger" data-a="drop" title="Drop this part of the audio">✕</button></td>`;
+      tr.querySelector('[data-k=artist]').value = p.artist || "";
+      tr.querySelector('[data-k=title]').value = p.title || "";
+      tr.addEventListener("input", e => {
+        const k = e.target.dataset.k; if (!k) return;
+        if (k === "start" || k === "end") { const v = parse(e.target.value); if (!isNaN(v)) { p[k] = v; drawRegions(); } }
+        else p[k] = e.target.value;
+      });
+      tr.addEventListener("click", e => {
+        const a = e.target.dataset.a; if (!a) return;
+        if (a === "play") { ws.setTime(p.start); ws.play(); }
+        if (a === "drop") parts.splice(i, 1);
+        if (a === "merge" && i > 0) { parts[i - 1].end = p.end; parts.splice(i, 1); }
+        if (a !== "play") render();
+      });
+      tbody.appendChild(tr);
+    });
+    document.getElementById("count").textContent = parts.length + " songs";
+  }
+  function render() { drawRegions(); drawTable(); }
+
+  ws.on("decode", render);
+  regions.on("region-updated", r => {
+    if (syncing) return;
+    const i = +r.id.slice(1); const p = parts[i]; if (!p) return;
+    p.start = +r.start.toFixed(2); p.end = +r.end.toFixed(2);
+    const row = tbody.children[i];
+    if (row) { row.querySelector('[data-k=start]').value = fmt(p.start); row.querySelector('[data-k=end]').value = fmt(p.end); }
+  });
+  regions.on("region-clicked", (r, e) => { e.stopPropagation(); r.play(); });
+
+  document.getElementById("cut-here").onclick = () => {
+    const t = ws.getCurrentTime();
+    const i = parts.findIndex(p => t > p.start + 1 && t < p.end - 1);
+    if (i < 0) return;
+    const p = parts[i];
+    parts.splice(i + 1, 0, { start: +t.toFixed(2), end: p.end, artist: p.artist, title: "" });
+    p.end = +t.toFixed(2);
+    render();
+  };
+  document.getElementById("fill-btn").onclick = () => {
+    const a = document.getElementById("fill-artist").value.trim(); if (!a) return;
+    parts.forEach(p => { if (!p.artist) p.artist = a; });
+    drawTable();
+  };
+  const play = document.getElementById("play");
+  play.onclick = () => ws.playPause();
+  ws.on("play", () => play.textContent = "❚❚ Pause");
+  ws.on("pause", () => play.textContent = "▶ Play");
+  document.getElementById("mix-form").addEventListener("submit", e => {
+    if (e.submitter && e.submitter.getAttribute("formaction")) return;
+    parts.forEach((p, i) => { if (!p.title) p.title = ""; });
+    document.getElementById("parts").value = JSON.stringify(parts);
+  });
+  drawTable();
+})();
+</script>
+{% endblock %}

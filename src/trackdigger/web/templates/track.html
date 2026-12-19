@@ -15,7 +15,9 @@
 
   <h2>Trim</h2>
   <div class="panel">
-    {% if t.source_path %}
+    {% if t.segment %}
+    <p class="muted">This song is a part of a mix ({{ t.segment[0]|mmss }}–{{ t.segment[1]|mmss }}). To change where it starts or ends, move its cut points in the mix's page.</p>
+    {% elif t.source_path %}
     <div id="wave"></div>
     <p class="row" style="margin-top:.6rem">
       <button type="button" id="play">▶ Play</button>
@@ -93,7 +95,7 @@
   {% endif %}
 </form>
 
-{% if t.source_path %}
+{% if t.source_path and not t.segment %}
 <script src="/static/vendor/wavesurfer.min.js"></script>
 <script src="/static/vendor/wavesurfer-regions.min.js"></script>
 <script>

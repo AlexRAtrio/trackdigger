@@ -100,8 +100,15 @@ def cut_filter(cuts: Cuts) -> str | None:
     return f"aselect='not({drop})',asetpts=N/SR/TB"
 
 
-def render_mp3(src: Path, dest: Path, cuts: Cuts | None = None, quality: int = 0) -> Path:
-    """Encode src to an MP3 at dest, removing the cut ranges. Writes atomically."""
+def render_mp3(
+    src: Path,
+    dest: Path,
+    cuts: Cuts | None = None,
+    quality: int = 0,
+    segment: tuple[float, float] | None = None,
+) -> Path:
+    """Encode src to an MP3 at dest, removing the cut ranges. Writes atomically. With
+    ``segment`` only that part of the audio is encoded (a song out of a mix)."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.stem + ".part.mp3")
     args = [
@@ -110,6 +117,7 @@ def render_mp3(src: Path, dest: Path, cuts: Cuts | None = None, quality: int = 0
         "-loglevel",
         "error",
         "-y",
+        *(["-ss", f"{segment[0]:.3f}", "-t", f"{segment[1] - segment[0]:.3f}"] if segment else []),
         "-i",
         str(src),
         "-vn",

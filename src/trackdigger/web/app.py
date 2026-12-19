@@ -161,7 +161,42 @@ def create_app(
             "review.html",
             tracks=e.state.tracks(status=("review", "approved")),
             suggested=e.state.with_suggestions(),
+            mixes=[
+                {**m, "track": e.state.get(m["video_id"])} for m in e.state.mixes(status="review")
+            ],
         )
+
+    # mixes -----------------------------------------------------------------------------
+
+    @app.get("/mix/{video_id}", response_class=HTMLResponse)
+    def mix_page(request: Request, video_id: str):
+        e = eng()
+        mix = e.state.get_mix(video_id)
+        if not mix:
+            raise HTTPException(404)
+        return page(request, "mix.html", t=e.state.get(video_id), mix=mix)
+
+    @app.post("/mix/{video_id}/split")
+    async def mix_split(request: Request, video_id: str):
+        e = eng()
+        if e.job.running:
+            raise HTTPException(409, "Wait for the current run to finish")
+        form = await request.form()
+        try:
+            parts = json.loads(form.get("parts") or "[]")
+            made = e.split_mix(video_id, parts)
+        except (ValueError, KeyError) as err:
+            return RedirectResponse(f"/mix/{video_id}?error={quote(str(err))}", status_code=303)
+        unnamed = sum(1 for t in made if t.status == "review")
+        return RedirectResponse("/review" if unnamed else "/library", status_code=303)
+
+    @app.post("/mix/{video_id}/keep")
+    def mix_keep(video_id: str):
+        e = eng()
+        if e.job.running:
+            raise HTTPException(409, "Wait for the current run to finish")
+        e.keep_mix_whole(video_id)
+        return RedirectResponse("/review", status_code=303)
 
     VARIOUS = "Various Artists"
 

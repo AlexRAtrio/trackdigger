@@ -18,9 +18,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 
-from . import audio, importer, library, tidy
+from . import audio, importer, library, mixsplit, tidy
 from . import youtube as yt
-from .ai import AIClient
+from .ai import AIClient, WebSearch, tracklist_prompt
 from .config import Settings
 from .db import State, Track, now
 from .metadata import Http, match
@@ -119,6 +119,7 @@ class Engine:
         self.recs = Recommender(self)
         self.state.backup("start", min_age=6 * 3600)  # at most one every 6 hours
         self.ai = AIClient()
+        self.web = WebSearch()
 
     # runs ------------------------------------------------------------------------------
 
@@ -276,6 +277,8 @@ class Engine:
                 track.status = "downloaded"
                 track.error = None
                 self.state.save(track)
+                if self._detect_mix(track, dl.info, job):
+                    return self.state.save(track)
             if not track.edited:  # a name the user typed is never replaced
                 named = None
                 if track.origin == "recommendation" and track.artist and track.title:
@@ -306,6 +309,116 @@ class Engine:
             track.error = str(e)
             job.say(f"  Failed: {track.yt_title}: {e}")
         return self.state.save(track)
+
+    # mixes -----------------------------------------------------------------------------
+
+    def _detect_mix(self, track: Track, info: dict, job: Job) -> bool:
+        """A long video is proposed as a mix to split. Nothing is cut: it waits in Review."""
+        if track.origin != "playlist" or not mixsplit.looks_like_mix(
+            track.duration, info.get("chapters"), self.settings.mix_min_minutes
+        ):
+            return False
+        existing = self.state.get_mix(track.video_id)
+        if existing and existing["status"] == "dismissed":
+            return False  # you chose to keep it as one song
+        src = Path(track.source_path or "")
+        duration = track.duration or audio.duration(src)
+        source, parts = mixsplit.propose(info, duration)
+        if not parts:
+            fetch = getattr(self.backend, "fetch_comments", None)
+            if fetch:
+                try:
+                    comments = fetch(track.video_id, self.settings.cookies_spec())
+                except Exception:  # noqa: BLE001 - comments are a bonus
+                    comments = []
+                source, parts = mixsplit.propose(info, duration, comments)
+        if not parts:
+            silences = audio.detect_silence(src, noise_db=-40, min_len=1.0)
+            parts, source = mixsplit.from_silence(silences, duration), "silence"
+        if not parts:
+            return False  # no way to tell: it stays one long song
+        hint = self._name_from_web(track, parts)
+        self.state.save_mix(track.video_id, source, parts, hint)
+        track.status = "mix"
+        job.say(
+            f"  {track.yt_title}: looks like a mix, {len(parts)} songs proposed from "
+            f"{source}. Check the cut points in Review."
+        )
+        return True
+
+    def _name_from_web(self, track: Track, parts: list[dict]) -> str | None:
+        """Parts with no names: look for the mix's track list on the web (Tavily + Haiku).
+        Names are filled in only when the list has exactly as many songs as there are parts."""
+        unnamed = sum(1 for p in parts if not p["artist"] or not p["title"])
+        if unnamed < len(parts) / 2 or not (self.web.configured and self.ai.configured):
+            return None
+        try:
+            results = self.web.search(f"{track.yt_title} tracklist", 5)
+            songs = (
+                self.ai.tracklist(tracklist_prompt(track.yt_title, track.yt_channel, results))
+                if results
+                else []
+            )
+        except Exception:  # noqa: BLE001 - a lookup that fails just leaves the names empty
+            return None
+        if not songs:
+            return None
+        if len(songs) == len(parts):
+            for p, song in zip(parts, songs, strict=True):
+                p["artist"] = str(song.get("artist") or "").strip() or p["artist"]
+                p["title"] = str(song["title"]).strip()
+            return "Names filled in from a track list found on the web: check them."
+        listing = "; ".join(f"{s.get('artist') or '?'} - {s['title']}" for s in songs)
+        return (
+            f"A web track list has {len(songs)} songs but there are {len(parts)} parts: {listing}"
+        )
+
+    def split_mix(self, video_id: str, parts: list[dict], job: Job | None = None) -> list[Track]:
+        """Cut an approved mix into songs and file them. Each part is looked up like any song."""
+        job = job or Job()
+        mix = self.state.get(video_id)
+        parts = mixsplit.clean_parts(parts, mix.duration)
+        if not parts:
+            raise ValueError("No parts to split")
+        self.state.backup("before-split", min_age=60)
+        made = []
+        for i, p in enumerate(parts, 1):
+            t = Track(
+                video_id=f"{video_id}~{i:02d}",
+                yt_title=f"{mix.yt_title} (part {i})",
+                yt_channel=mix.yt_channel,
+                duration=p["end"] - p["start"],
+                source_path=mix.source_path,
+                origin="mix",
+                artist=p["artist"],
+                title=p["title"] or None,
+                segment=[p["start"], p["end"]],
+                status="downloaded",
+            )
+            if t.artist and t.title:
+                self._match(t, {}, query=ParsedTitle(t.artist, t.title))
+                t.status = "approved"
+            else:
+                t.status = "review"  # a part with no name can't be filed: name it in Review
+            t.edited = True  # the name you approved is never replaced
+            self.state.delete_track(t.video_id)
+            self.state.add_track(t)
+            if t.status == "approved":
+                t = self.write(t, job)
+            made.append(t)
+        mix.status = "split"
+        self.state.save(mix)
+        self.state.set_mix_status(video_id, "done")
+        job.say(f"Split {mix.yt_title} into {len(made)} songs")
+        return made
+
+    def keep_mix_whole(self, video_id: str) -> Track:
+        """Not a mix after all: treat it as one song."""
+        self.state.set_mix_status(video_id, "dismissed")
+        track = self.state.get(video_id)
+        track.status = "downloaded"
+        self.state.save(track)
+        return self.process(track)
 
     def _match(self, track: Track, hints: dict, query: ParsedTitle | None = None) -> None:
         result = match(
@@ -385,7 +498,11 @@ class Engine:
         """Remove a song from TrackDigger's history and its cached audio. The library file is
         kept unless delete_file is set."""
         track = self.state.get(video_id)
-        if track.source_path:
+        shared = any(
+            t.video_id != video_id and t.source_path == track.source_path
+            for t in self.state.tracks()
+        )
+        if track.source_path and not shared:  # parts of a mix share the mix's audio
             Path(track.source_path).unlink(missing_ok=True)
         if delete_file and track.output_path:
             out = Path(track.output_path)
@@ -448,7 +565,13 @@ class Engine:
                 shutil.copy2(src, part)  # an MP3 is copied as it is, never re-encoded
                 os.replace(part, dest)
             else:
-                audio.render_mp3(src, dest, track.cuts, self.settings.mp3_quality)
+                audio.render_mp3(
+                    src,
+                    dest,
+                    track.cuts,
+                    self.settings.mp3_quality,
+                    segment=tuple(track.segment) if track.segment else None,
+                )
             cover = self._cover(track)
             library.write_tags(
                 dest,

@@ -24,6 +24,25 @@
 {% endblock %}
 {% block content %}
 <h1>Review</h1>
+{% if mixes %}
+<h2>Mixes to split</h2>
+<p class="muted">Long videos that look like several songs. Nothing is cut until you check the cut points and approve them.</p>
+<div class="panel">
+  <table>
+    {% for m in mixes %}
+    <tr>
+      <td><a href="/mix/{{ m.video_id }}">{{ m.track.yt_title }}</a><div class="muted">{{ m.track.yt_channel or "" }} · {{ m.track.duration|mmss }}</div></td>
+      <td>{{ m.parts|length }} songs proposed <span class="muted">from {{ m.source }}</span></td>
+      <td class="row" style="justify-content:flex-end">
+        <a class="btn small primary" href="/mix/{{ m.video_id }}">Check and split</a>
+        <form method="post" action="/mix/{{ m.video_id }}/keep"><button class="small">Keep as one song</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+<h2>Songs to review</h2>
+{% endif %}
 <p class="muted">Songs whose metadata match was below {{ (settings.auto_approve * 100)|int }}% wait here. Open one to fix its details, trim it, and write it to the library.</p>
 <div class="panel">
   {% if tracks %}

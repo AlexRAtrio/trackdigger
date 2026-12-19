@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS tracks (
     edited INTEGER NOT NULL DEFAULT 0,
     origin TEXT NOT NULL DEFAULT 'playlist',
     genre TEXT,
+    segment TEXT,
     added_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -72,6 +73,14 @@ CREATE TABLE IF NOT EXISTS recommendations (
     note TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mixes (
+    video_id TEXT PRIMARY KEY,
+    source TEXT NOT NULL,
+    parts TEXT NOT NULL,
+    hint TEXT,
+    status TEXT NOT NULL DEFAULT 'review',
+    created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS ai_proposals (
     id INTEGER PRIMARY KEY,
@@ -103,7 +112,17 @@ CREATE TABLE IF NOT EXISTS playlist_items (
 );
 """
 
-STATUSES = ("new", "downloaded", "review", "approved", "written", "failed", "skipped")
+STATUSES = (
+    "new",
+    "downloaded",
+    "review",
+    "approved",
+    "written",
+    "failed",
+    "skipped",
+    "mix",
+    "split",
+)
 
 TRACK_FIELDS = (
     "video_id",
@@ -130,6 +149,7 @@ TRACK_FIELDS = (
     "edited",
     "origin",
     "genre",
+    "segment",
     "added_at",
     "updated_at",
 )
@@ -171,6 +191,8 @@ class Track:
     origin: str = "playlist"
     # A genre chosen for this song by hand. Empty means: use the artist's genre.
     genre: str | None = None
+    # A part of a long mix: [start, end] seconds in the mix's audio (source_path is shared).
+    segment: list[float] | None = None
     added_at: str = field(default_factory=now)
     updated_at: str = field(default_factory=now)
 
@@ -185,6 +207,7 @@ class Track:
         data["cuts"] = json.loads(data["cuts"] or "[]")
         data["suggestions"] = json.loads(data.get("suggestions") or "[]")
         data["edited"] = bool(data.get("edited"))
+        data["segment"] = json.loads(data["segment"]) if data.get("segment") else None
         return cls(**data)
 
     def to_row(self) -> dict:
@@ -193,6 +216,7 @@ class Track:
         data["cuts"] = json.dumps(self.cuts)
         data["suggestions"] = json.dumps(self.suggestions)
         data["edited"] = int(self.edited)
+        data["segment"] = json.dumps(self.segment) if self.segment else None
         return data
 
 
@@ -253,6 +277,8 @@ class State:
                 )
             if "genre" not in cols:
                 self.conn.execute("ALTER TABLE tracks ADD COLUMN genre TEXT")
+            if "segment" not in cols:
+                self.conn.execute("ALTER TABLE tracks ADD COLUMN segment TEXT")
             pl_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(playlists)")}
             if "rec_playlist_id" not in pl_cols:
                 self.conn.execute("ALTER TABLE playlists ADD COLUMN rec_playlist_id TEXT")
@@ -565,6 +591,27 @@ class State:
             "('written', 'approved', 'review', 'downloaded')"
         )
         return {f"{normalize(r['artist'])}|{normalize(r['title'] or r['yt_title'])}" for r in rows}
+
+    def save_mix(self, video_id: str, source: str, parts: list[dict], hint: str | None = None):
+        with self.lock, self.conn:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO mixes (video_id, source, parts, hint, status, created_at) "
+                "VALUES (?, ?, ?, ?, 'review', ?)",
+                (video_id, source, json.dumps(parts, ensure_ascii=False), hint, now()),
+            )
+
+    def get_mix(self, video_id: str) -> dict | None:
+        row = self._one("SELECT * FROM mixes WHERE video_id = ?", (video_id,))
+        return {**dict(row), "parts": json.loads(row["parts"])} if row else None
+
+    def mixes(self, status: str | None = None) -> list[dict]:
+        sql = "SELECT * FROM mixes" + (" WHERE status = ?" if status else "")
+        rows = self._all(sql + " ORDER BY created_at", (status,) if status else ())
+        return [{**dict(r), "parts": json.loads(r["parts"])} for r in rows]
+
+    def set_mix_status(self, video_id: str, status: str) -> None:
+        with self.lock, self.conn:
+            self.conn.execute("UPDATE mixes SET status = ? WHERE video_id = ?", (status, video_id))
 
     def add_ai_proposal(self, kind: str, payload: dict, reason: str) -> bool:
         """Store a proposal. The same proposal (even one you rejected) is never stored twice."""

@@ -1,0 +1,162 @@
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from trackdigger import audio, mixsplit
+from trackdigger.web.app import create_app
+
+from .conftest import FakeBackend, make_tone  # noqa: F401
+
+URL = "https://yt.test/list=MIX"
+
+
+def test_chapters_become_parts_with_names():
+    ch = [
+        {"start_time": 0, "title": "Intro"},
+        {"start_time": 30, "title": "01. Mark Knopfler - Privateering"},
+        {"start_time": 200, "title": "Just a title"},
+    ]
+    parts = mixsplit.from_chapters(ch, 400)
+    assert [(p["start"], p["end"]) for p in parts] == [(0, 30), (30, 200), (200, 400)]
+    assert parts[1]["artist"] == "Mark Knopfler" and parts[1]["title"] == "Privateering"
+    assert parts[2]["artist"] is None and parts[2]["title"] == "Just a title"
+    assert mixsplit.from_chapters(ch[:2], 400) == []  # two chapters is not a tracklist
+
+
+def test_description_tracklist_needs_three_ordered_stamps():
+    text = "Mix!\n0:00 A - One\n[3:10] B - Two\n1:02:05 C - Three\nsee you at 9:30 tomorrow"
+    parts = mixsplit.from_text(text, 4000)
+    assert [p["title"] for p in parts] == ["One", "Two", "Three"]
+    assert parts[2]["start"] == 3725
+    assert mixsplit.from_text("0:00 A\n1:00 B", 4000) == []
+
+
+def test_silence_gaps_make_parts_and_drop_the_silence():
+    parts = mixsplit.from_silence([[100.0, 102.0], [250.0, 251.0]], 400.0)
+    assert [(p["start"], p["end"]) for p in parts] == [(0, 100), (102, 250), (251, 400)]
+    assert mixsplit.from_silence([[5.0, 6.0]], 400.0) == []
+
+
+def test_clean_parts_sorts_clips_and_removes_overlap():
+    got = mixsplit.clean_parts(
+        [
+            {"start": "50", "end": "120", "artist": " X  Y ", "title": "b"},
+            {"start": 0, "end": 60, "title": "a"},
+            {"start": "x", "end": 1},
+        ],
+        100,
+    )
+    assert [(p["start"], p["end"]) for p in got] == [(0, 50), (50, 100)]
+    assert got[1]["artist"] == "X Y"
+
+
+class MixBackend(FakeBackend):
+    def download_audio(self, video_id, dest_dir, cookies=None, progress=None):
+        dl = super().download_audio(video_id, dest_dir, cookies, progress)
+        dl.info["chapters"] = [
+            {"start_time": 0, "title": "Mariya Takeuchi - Plastic Love"},
+            {"start_time": 3, "title": "Some Band - Obscure Song"},
+            {"start_time": 6, "title": "Nameless"},
+        ]
+        dl.info["duration"] = 9.5
+        return dl
+
+
+@pytest.fixture
+def mix_engine(engine, settings):
+    settings.mix_min_minutes = 0.05  # 3 s: the test audio is short
+    engine.backend = MixBackend(
+        {URL: [{"id": "mixvid00001", "title": "Great Mix", "duration": 9.5}]}
+    )
+    engine.add_playlist(URL)
+    engine.run()
+    return engine
+
+
+def test_a_long_video_waits_in_review_as_a_mix_and_nothing_is_cut(mix_engine):
+    e = mix_engine
+    t = e.state.get("mixvid00001")
+    assert t.status == "mix" and Path(t.source_path).exists()
+    mix = e.state.get_mix("mixvid00001")
+    assert mix["source"] == "chapters" and len(mix["parts"]) == 3
+    assert e.state.tracks(status="written") == []
+    assert e.state.counts()["mix"] == 1
+
+
+def test_approving_a_mix_files_named_parts_and_sends_nameless_ones_to_review(mix_engine, settings):
+    e = mix_engine
+    parts = e.state.get_mix("mixvid00001")["parts"]
+    made = e.split_mix("mixvid00001", parts)
+    assert [t.status for t in made] == ["written", "written", "review"]
+    first = Path(made[0].output_path)
+    assert first.exists() and 2.5 < audio.duration(first) < 3.5
+    assert made[0].artist == "Mariya Takeuchi" and made[0].origin == "mix"
+    assert e.state.get("mixvid00001").status == "split"
+    assert e.state.get_mix("mixvid00001")["status"] == "done"
+    # forgetting one part must not delete the mix audio the others use
+    src = Path(made[0].source_path)
+    e.forget(made[0].video_id, delete_file=True)
+    assert src.exists() and not first.exists()
+
+
+def test_mix_pages_and_keeping_a_mix_whole(mix_engine, settings):
+    e = mix_engine
+    client = TestClient(create_app(settings, engine=e))
+    assert (
+        "Great Mix" in client.get("/review").text
+        and "Check and split" in client.get("/review").text
+    )
+    page = client.get("/mix/mixvid00001").text
+    assert "Split into songs" in page and "Plastic Love" in page
+    assert client.get("/mix/nope").status_code == 404
+    parts = e.state.get_mix("mixvid00001")["parts"]
+    r = client.post(
+        "/mix/mixvid00001/split", data={"parts": json.dumps(parts)}, follow_redirects=False
+    )
+    assert r.status_code == 303 and r.headers["location"] == "/review"  # one part had no name
+    assert len(e.state.tracks(status="written")) == 2
+
+
+def test_keep_as_one_song(mix_engine, settings):
+    e = mix_engine
+    client = TestClient(create_app(settings, engine=e))
+    r = client.post("/mix/mixvid00001/keep", follow_redirects=False)
+    assert r.status_code == 303
+    assert e.state.get_mix("mixvid00001")["status"] == "dismissed"
+    assert e.state.get("mixvid00001").status in {"review", "approved", "written"}
+
+
+def test_nameless_parts_get_names_from_a_web_tracklist_only_if_the_count_matches(engine):
+    import httpx
+
+    from trackdigger import ai
+
+    def tavily(request):
+        assert request.headers["authorization"] == "Bearer tvly-x"
+        return httpx.Response(200, json={"results": [{"title": "t", "url": "u", "content": "c"}]})
+
+    songs = [{"artist": "A", "title": "One"}, {"artist": "B", "title": "Two"}]
+
+    def claude(request):
+        body = {"content": [{"type": "tool_use", "name": "tracklist", "input": {"songs": songs}}]}
+        return httpx.Response(200, json=body)
+
+    engine.web = ai.WebSearch(
+        key="tvly-x", client=httpx.Client(transport=httpx.MockTransport(tavily))
+    )
+    engine.ai = ai.AIClient(key="k", client=httpx.Client(transport=httpx.MockTransport(claude)))
+    from trackdigger.db import Track
+
+    t = Track(video_id="v", yt_title="Some Mix", yt_channel="DJ")
+    parts = [
+        {"start": 0, "end": 5, "artist": None, "title": ""},
+        {"start": 5, "end": 9, "artist": None, "title": ""},
+    ]
+    hint = engine._name_from_web(t, parts)
+    assert "check them" in hint and parts[1]["artist"] == "B" and parts[0]["title"] == "One"
+    three = parts + [{"start": 9, "end": 12, "artist": None, "title": ""}]
+    three[0]["artist"] = three[0]["title"] = None
+    hint = engine._name_from_web(t, [dict(p, artist=None, title="") for p in three])
+    assert "2 songs but there are 3 parts" in hint

@@ -35,6 +35,8 @@ class Settings:
     # An album gets its own folder once you have this many of its songs; fewer sit directly
     # in the artist's folder.
     min_album_songs: int = 2
+    # Videos at least this long are treated as mixes to split (you approve every cut).
+    mix_min_minutes: float = 20.0
     # Suggest (never apply) trims for long silences and SponsorBlock's non-music parts.
     suggest_silence: bool = True
     suggest_sponsorblock: bool = True
