@@ -9,6 +9,11 @@
 {% if tracks %}
 <div class="lib-bar row">
   <input id="lib-search" type="search" class="grow" placeholder="Search artist, album or title  ( / )" autocomplete="off" value="{{ q }}">
+  <select id="lib-genre" title="Filter by genre">
+    <option value="">All genres</option>
+    {% for g, n in genres %}<option value="{{ g }}">{{ g }} ({{ n }})</option>{% endfor %}
+    {% if no_genre %}<option value="-">No genre ({{ no_genre }})</option>{% endif %}
+  </select>
   <div class="seg" role="tablist">
     <button type="button" data-view="songs" class="small">Songs</button>
     <button type="button" data-view="albums" class="small">Albums</button>
@@ -21,6 +26,9 @@
     <a href="#" data-artist="" class="active">All <span class="muted">{{ tracks|length }}</span></a>
     {% for name, n in artists %}
     <a href="#" data-artist="{{ name }}">{{ name }} <span class="muted">{{ n }}</span></a>
+    {% if name == "Various Artists" %}{% for album, an in various %}
+    <a href="#" class="sub" data-artist="Various Artists" data-album="{{ album }}">{{ album }} <span class="muted">{{ an }}</span></a>
+    {% endfor %}{% endif %}
     {% endfor %}
   </aside>
 
@@ -44,7 +52,7 @@
             data-title="{{ t.title or '' }}" data-artist="{{ t.album_artist or t.artist or '' }}"
             data-track-artist="{{ t.artist or '' }}" data-album="{{ t.album or 'Singles' }}"
             data-year="{{ t.year or '' }}" data-no="{{ t.track_no or '' }}"
-            data-length="{{ (t.duration or 0)|int }}" data-added="{{ t.added_at }}">
+            data-length="{{ (t.duration or 0)|int }}" data-added="{{ t.added_at }}" data-genre="{{ genre_of.get(t.video_id, '') or '-' }}">
           <td><button class="play small" title="Play">▶</button></td>
           <td><a href="/track/{{ t.video_id }}">{{ t.title }}</a>{% if t.album_artist and t.artist and t.artist != t.album_artist %} <span class="muted">· {{ t.artist }}</span>{% endif %}</td>
           <td><a href="#" class="to-artist">{{ t.album_artist or t.artist or "?" }}</a></td>

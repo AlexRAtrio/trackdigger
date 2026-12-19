@@ -12,6 +12,7 @@
     sort: params.get("sort") || "artist",
     dir: params.get("dir") === "desc" ? -1 : 1,
     view: params.get("view") || "songs",
+    genre: params.get("genre") || "",
   };
   for (const r of rows) {
     const d = r.dataset;
@@ -49,7 +50,8 @@
     for (const r of [...rows].sort(compare)) {
       const ok = words.every((w) => r._text.includes(w))
         && (!state.artist || r.dataset.artist === state.artist)
-        && (!state.album || r.dataset.album === state.album);
+        && (!state.album || r.dataset.album === state.album)
+        && (!state.genre || r.dataset.genre === state.genre);
       r.hidden = !ok;
       shown += ok;
       tbody.appendChild(r);
@@ -65,7 +67,12 @@
       th.classList.toggle("sorted", th.dataset.sort === state.sort);
       th.dataset.dir = th.dataset.sort === state.sort ? (state.dir === 1 ? "▲" : "▼") : "";
     }
-    for (const a of $$(".lib-artists a")) a.classList.toggle("active", a.dataset.artist === state.artist);
+    for (const a of $$(".lib-artists a")) {
+      a.classList.toggle("active", a.dataset.artist === state.artist && (a.dataset.album || "") === (
+        $$(".lib-artists a.sub").some((s) => s.dataset.album === state.album && s.dataset.artist === state.artist)
+          ? state.album : ""));
+    }
+    $("#lib-genre").value = state.genre;
     $("#lib-songs").hidden = state.view !== "songs";
     $("#lib-albums").hidden = state.view !== "albums";
     for (const b of $$("[data-view]")) b.classList.toggle("on", b.dataset.view === state.view);
@@ -74,6 +81,7 @@
     save();
   }
 
+  $("#lib-genre").addEventListener("change", (e) => { state.genre = e.target.value; render(); });
   $("#lib-search").value = state.q;
   $("#lib-search").addEventListener("input", (e) => { state.q = e.target.value; render(); });
   for (const th of $$("th[data-sort]")) {
@@ -89,7 +97,7 @@
   for (const a of $$(".lib-artists a")) {
     a.addEventListener("click", (e) => {
       e.preventDefault();
-      state.artist = a.dataset.artist; state.album = ""; render();
+      state.artist = a.dataset.artist; state.album = a.dataset.album || ""; render();
     });
   }
   $(".lib-table").addEventListener("click", (e) => {
@@ -115,7 +123,7 @@
     const search = $("#lib-search");
     if (e.key === "/" && document.activeElement !== search) { e.preventDefault(); search.focus(); }
     if (e.key === "Escape" && document.activeElement === search) {
-      Object.assign(state, { q: "", artist: "", album: "" }); search.value = ""; render();
+      Object.assign(state, { q: "", artist: "", album: "", genre: "" }); search.value = ""; render();
     }
   });
 

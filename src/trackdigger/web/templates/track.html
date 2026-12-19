@@ -55,6 +55,8 @@
       <div><label>Album artist</label><input name="album_artist" value="{{ t.album_artist or '' }}"></div>
       <div><label>Year</label><input name="year" value="{{ t.year or '' }}" inputmode="numeric"></div>
       <div><label>Track #</label><input name="track_no" value="{{ t.track_no or '' }}" inputmode="numeric"></div>
+      <div><label>Genre{% if artist_genre %} (empty = the artist's: {{ artist_genre }}){% endif %}</label>
+        <select name="genre"><option value="">—</option>{% for g in genres %}<option{% if t.genre == g %} selected{% endif %}>{{ g }}</option>{% endfor %}</select></div>
       <div style="grid-column: 1 / -1"><label>Cover image URL</label><input name="cover_url" value="{{ t.cover_url or '' }}"></div>
     </div>
   </div>

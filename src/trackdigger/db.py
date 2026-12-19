@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS tracks (
     output_path TEXT,
     edited INTEGER NOT NULL DEFAULT 0,
     origin TEXT NOT NULL DEFAULT 'playlist',
+    genre TEXT,
     added_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -117,6 +118,7 @@ TRACK_FIELDS = (
     "output_path",
     "edited",
     "origin",
+    "genre",
     "added_at",
     "updated_at",
 )
@@ -156,6 +158,8 @@ class Track:
     # Where the song came from: "playlist" (what you added to a YouTube playlist) or
     # "recommendation" (something you approved in Recommendations). Never mixed up.
     origin: str = "playlist"
+    # A genre chosen for this song by hand. Empty means: use the artist's genre.
+    genre: str | None = None
     added_at: str = field(default_factory=now)
     updated_at: str = field(default_factory=now)
 
@@ -236,6 +240,8 @@ class State:
                 self.conn.execute(
                     "ALTER TABLE tracks ADD COLUMN origin TEXT NOT NULL DEFAULT 'playlist'"
                 )
+            if "genre" not in cols:
+                self.conn.execute("ALTER TABLE tracks ADD COLUMN genre TEXT")
             pl_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(playlists)")}
             if "rec_playlist_id" not in pl_cols:
                 self.conn.execute("ALTER TABLE playlists ADD COLUMN rec_playlist_id TEXT")

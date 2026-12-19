@@ -143,7 +143,7 @@ class Recommender:
         genres = self.state.artist_genres()
         changed = 0
         for t in self.state.tracks(status="written"):
-            genre = genres.get(normalize(t.artist))
+            genre = t.genre or genres.get(normalize(t.artist))
             if genre and t.output_path and Path(t.output_path).exists():
                 if job:
                     job.checkpoint()

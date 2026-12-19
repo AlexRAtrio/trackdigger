@@ -81,6 +81,7 @@ footer { text-align: center; color: var(--muted); font-size: .75rem; padding: 2r
 .lib-artists h3 { margin: 0 0 .4rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .lib-artists a { display: flex; justify-content: space-between; gap: .4rem; color: var(--text); padding: .25rem .45rem; border-radius: 5px; font-size: .9rem; }
 .lib-artists a:hover { background: var(--panel-2); text-decoration: none; }
+.lib-artists a.sub { padding-left: 1.3rem; font-size: .82rem; color: var(--muted); }
 .lib-artists a.active { background: var(--panel-2); color: var(--cyan); }
 .lib-main { min-width: 0; }
 .lib-table th[data-sort] { cursor: pointer; user-select: none; white-space: nowrap; }

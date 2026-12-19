@@ -156,3 +156,32 @@ def test_library_rows_have_an_edit_link_and_a_filed_song_can_go_to_review(client
         f"/track/{vid}", data={"action": "review", "cuts": "[]"}, follow_redirects=False
     )
     assert r.status_code == 303 and engine.state.get(vid).status == "review"
+
+
+def test_genre_per_song_filter_and_various_artists_albums(client, engine, backend):
+    engine.add_playlist(URL)
+    engine.run()
+    t = engine.state.tracks(status="written")[0]
+    # A genre chosen for one song wins over the artist's genre, and shows in the filter.
+    client.post(
+        f"/track/{t.video_id}",
+        data={"action": "save", "genre": "Ambient", "cuts": "[]"},
+        follow_redirects=False,
+    )
+    assert engine.state.get(t.video_id).genre == "Ambient"
+    page = client.get("/library").text
+    assert 'id="lib-genre"' in page and "Ambient (1)" in page
+    assert 'data-genre="Ambient"' in page
+    # A genre outside the list is ignored.
+    client.post(
+        f"/track/{t.video_id}",
+        data={"action": "save", "genre": "Nonsense", "cuts": "[]"},
+        follow_redirects=False,
+    )
+    assert engine.state.get(t.video_id).genre is None
+    # Mixes show as albums under "Various Artists" in the sidebar.
+    tt = engine.state.get(t.video_id)
+    tt.album_artist, tt.album, tt.release_type = "Various Artists", "Jazz Mix", "mix"
+    engine.state.save(tt)
+    page = client.get("/library").text
+    assert 'class="sub" data-artist="Various Artists" data-album="Jazz Mix"' in page

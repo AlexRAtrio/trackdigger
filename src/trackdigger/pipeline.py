@@ -463,7 +463,7 @@ class Engine:
     def _genre(self, t: Track) -> str | None:
         from .titles import normalize
 
-        return self.state.artist_genres().get(normalize(t.artist))
+        return t.genre or self.state.artist_genres().get(normalize(t.artist))
 
     def _dest(self, t: Track, in_folder: bool, album: str | None, year: int | None) -> Path:
         return library.track_path(
@@ -724,6 +724,10 @@ class Engine:
         for key, value in (fields or {}).items():
             if key in {"artist", "title", "album", "album_artist", "cover_url"}:
                 setattr(track, key, (value or "").strip() or None)
+            elif key == "genre":
+                from .metadata.recs import GENRES
+
+                track.genre = value if value in GENRES else None
             elif key in {"year", "track_no"}:
                 setattr(track, key, int(value) if str(value or "").strip().isdigit() else None)
         if cuts is not None:

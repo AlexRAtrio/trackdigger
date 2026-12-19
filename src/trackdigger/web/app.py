@@ -155,6 +155,8 @@ def create_app(
             suggested=e.state.with_suggestions(),
         )
 
+    VARIOUS = "Various Artists"
+
     @app.get("/library", response_class=HTMLResponse)
     def library_view(request: Request):
         e = eng()
@@ -167,9 +169,19 @@ def create_app(
                 t.title or "",
             ),
         )
+        from ..metadata.recs import GENRES
+        from ..titles import normalize
+
+        by_artist = e.state.artist_genres()
+        genre_of: dict[str, str] = {}
+        genre_counts: dict[str, int] = {}
         artists: dict[str, int] = {}
         albums: dict[tuple[str, str], dict] = {}
         for t in tracks:
+            g = t.genre or by_artist.get(normalize(t.artist)) or ""
+            genre_of[t.video_id] = g
+            if g:
+                genre_counts[g] = genre_counts.get(g, 0) + 1
             name = t.album_artist or t.artist or "?"
             artists[name] = artists.get(name, 0) + 1
             a = albums.setdefault(
@@ -186,6 +198,12 @@ def create_app(
             tracks=tracks,
             skipped=skipped,
             artists=sorted(artists.items(), key=lambda kv: kv[0].lower()),
+            genre_of=genre_of,
+            genres=[(g, genre_counts[g]) for g in GENRES if g in genre_counts],
+            no_genre=len(tracks) - sum(genre_counts.values()),
+            various=sorted(
+                (a["album"], a["count"]) for a in albums.values() if a["artist"] == VARIOUS
+            ),
             albums=sorted(
                 albums.values(),
                 key=lambda a: (a["artist"].lower(), a["album"] == "Singles", a["album"].lower()),
@@ -226,7 +244,18 @@ def create_app(
             t = eng().state.get(video_id)
         except KeyError as err:
             raise HTTPException(404) from err
-        return page(request, "track.html", t=t, cuts_json=json.dumps(t.cuts))
+        from ..metadata.recs import GENRES
+        from ..titles import normalize
+
+        by_artist = eng().state.artist_genres().get(normalize(t.artist), "")
+        return page(
+            request,
+            "track.html",
+            t=t,
+            cuts_json=json.dumps(t.cuts),
+            genres=GENRES,
+            artist_genre=by_artist,
+        )
 
     @app.post("/track/{video_id}")
     async def track_save(request: Request, video_id: str):
@@ -236,7 +265,16 @@ def create_app(
         came_from_library = e.state.get(video_id).status == "written"
         fields = {
             k: form.get(k)
-            for k in ("artist", "title", "album", "album_artist", "year", "track_no", "cover_url")
+            for k in (
+                "artist",
+                "title",
+                "album",
+                "album_artist",
+                "year",
+                "track_no",
+                "cover_url",
+                "genre",
+            )
             if k in form
         }
         cuts = json.loads(form.get("cuts") or "[]")
