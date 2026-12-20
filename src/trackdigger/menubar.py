@@ -134,11 +134,11 @@ STARTING = """<!doctype html><meta charset="utf-8"><title>TrackDigger</title>
 <div>Starting TrackDigger&hellip;</div>
 <script>
 async function wait() {
-  try { await fetch("http://127.0.0.1:%d/discover/pending.json", {mode: "no-cors"}); location = "http://127.0.0.1:%d/"; }
+  try { await fetch("http://127.0.0.1:PORT/discover/pending.json", {mode: "no-cors"}); location = "http://127.0.0.1:PORT/"; }
   catch (e) { setTimeout(wait, 700); }
 }
 wait();
-</script>""" % (PORT, PORT)
+</script>""".replace("PORT", str(PORT))
 
 
 def open_starting_page() -> None:
