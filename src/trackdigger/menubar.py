@@ -131,9 +131,6 @@ REPO = "https://github.com/AlexRAtrio/trackdigger"
 UPDATE_LOG = Path.home() / "Library" / "Logs" / "TrackDigger-update.log"
 
 
-UPDATE_GRACE = 180  # seconds a running sync may go on before an update pauses it
-
-
 def installed_commit() -> str:
     """The git commit this install was built from (uv records it)."""
     from importlib.metadata import PackageNotFoundError, distribution
@@ -260,8 +257,6 @@ def run(app_program: str | None = None) -> int:
             self.shown: tuple | None = None
             self.told = 0.0
             self.restart = False
-            # look for an update soon after starting too, not only every 5 minutes
-            threading.Timer(30, self.update_now, kwargs={"quiet": True}).start()
             self.title = None
             self.status = rumps.MenuItem("Starting…")
             self.questions = rumps.MenuItem("Nothing to decide", callback=self.open_discover)
@@ -269,7 +264,7 @@ def run(app_program: str | None = None) -> int:
             self.login.state = login_item_on()
             self.menu = [
                 self.status,
-                rumps.MenuItem("Open TrackDigger", callback=self.open_ui),
+                rumps.MenuItem("Open TrackDigger", callback=self.clicked),
                 self.questions,
                 None,
                 self.login,
@@ -280,8 +275,17 @@ def run(app_program: str | None = None) -> int:
             if not os.environ.pop("TRACKDIGGER_RESTARTED", None):
                 open_starting_page()
             self.dock()
-            self.start_server()
-            self.update_now(quiet=True)  # look for a newer version right away, in the background
+            # Every start looks for a newer version first, and installs it before the server
+            # starts (the "Starting…" page waits for it).
+            latest = self._newer()
+            if latest:
+                self.status.title = "Updating…"
+                notify("TrackDigger", "Updating to the newest version (about a minute)…")
+                threading.Thread(
+                    target=self._install_and_restart, args=(latest,), daemon=True
+                ).start()
+            else:
+                self.start_server()
 
         def dock(self) -> None:
             """Show TrackDigger in the Dock as well: a full menu bar can hide the TD item.
@@ -302,7 +306,7 @@ def run(app_program: str | None = None) -> int:
                 menu = self
 
                 def applicationShouldHandleReopen_hasVisibleWindows_(self, app, flag):
-                    menu.open_ui()
+                    menu.clicked()  # look for an update, then open TrackDigger
                     return False
 
                 objc.classAddMethods(
@@ -353,24 +357,33 @@ def run(app_program: str | None = None) -> int:
             item.state = not item.state
             set_login_item(bool(item.state), program)
 
-        def update_now(self, _=None, quiet: bool = False) -> None:
-            threading.Thread(target=self._update, args=(quiet,), daemon=True).start()
-
-        def _update(self, quiet: bool) -> None:
+        @staticmethod
+        def _newer() -> str | None:
             try:
-                latest = newer_version()
-                if latest is None:
-                    if not quiet:
-                        notify("TrackDigger", "You have the newest version.")
-                    return
-                # Installed with TrackDigger stopped: replacing its files under a running
-                # server broke pages ("discover.html not found"). A running sync gets a few
-                # minutes to finish, then is paused (its progress and queue are kept).
-                if not self.restart:
-                    self.update_found_at = time.monotonic()
-                self.restart = latest
-            except Exception:  # noqa: BLE001
+                return newer_version()
+            except Exception:  # noqa: BLE001 - offline: just carry on
                 traceback.print_exc()
+                return None
+
+        def clicked(self, _=None) -> None:
+            """You opened TrackDigger (Dock icon, app icon or the menu): look for a newer
+            version first. If there is one, it is installed right away (a running sync is
+            paused, keeping its progress and queue) and TrackDigger opens when it is back."""
+            threading.Thread(target=self._clicked, daemon=True).start()
+
+        def _clicked(self, quiet: bool = True) -> None:
+            latest = self._newer()
+            if not latest:
+                if not quiet:
+                    notify("TrackDigger", "You have the newest version.")
+                show_ui()
+                return
+            self.restart = latest
+            self.status.title = "Updating…"
+            open_starting_page()  # it waits, then shows TrackDigger once it is back
+
+        def update_now(self, _=None) -> None:
+            threading.Thread(target=self._clicked, args=(False,), daemon=True).start()
 
         def _install_and_restart(self, latest: str) -> None:
             notify("TrackDigger", "Updating to the newest version (about a minute)…")
@@ -383,27 +396,20 @@ def run(app_program: str | None = None) -> int:
             os.environ["TRACKDIGGER_RESTARTED"] = "1"  # no new browser tab for a restart
             os.execv(program, [program])  # start again (the new version, if it installed)
 
-        @rumps.timer(300)  # look every 5 minutes
-        def auto_update(self, _) -> None:
-            self.update_now(quiet=True)
-
         @rumps.timer(2)
         def restart_if_updated(self, _) -> None:
             if not self.restart:
                 return
             try:
                 if _get("/discover/pending.json").get("busy"):
-                    waited = time.monotonic() - getattr(self, "update_found_at", 0)
-                    if waited > UPDATE_GRACE and not getattr(self, "asked_stop", False):
-                        self.asked_stop = True  # stop at the next safe point, then update
-                        self.status.title = "Updating after this step…"
+                    if not getattr(self, "asked_stop", False):
+                        self.asked_stop = True  # pause the sync at its next safe point
                         _post("/job/stop", {})
                     return
             except OSError:
                 pass
             self.asked_stop = False
             latest, self.restart = self.restart, False
-            self.status.title = "Updating…"
             threading.Thread(target=self._install_and_restart, args=(latest,), daemon=True).start()
 
         def quit(self, _=None) -> None:
