@@ -274,7 +274,8 @@ INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>LSUIElement</key><false/>
-<key>NSAppleEventsUsageDescription</key><string>TrackDigger switches to its own tab in Chrome instead of opening a new one.</string>
+<key>NSAppleEventsUsageDescription</key>
+<string>TrackDigger goes to its own Chrome tab instead of opening a new one.</string>
 </dict></plist>
 """
 
