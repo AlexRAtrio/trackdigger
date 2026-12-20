@@ -76,12 +76,15 @@ def test_combined_artist_names_are_looked_up_by_part():
     assert _candidates("Dire Straits") == ["Dire Straits"]
 
 
-def test_launcher_is_made_executable(tmp_path):
+def test_launcher_app_is_made_executable(tmp_path):
     import os
 
     from trackdigger import cli
 
     assert cli.main(["launcher", "--folder", str(tmp_path)]) == 0
-    f = tmp_path / "TrackDigger.command"
-    assert f.read_text().startswith("#!/bin/zsh") and "exec trackdigger" in f.read_text()
-    assert os.access(f, os.X_OK)
+    app = tmp_path / "TrackDigger.app" / "Contents"
+    start = app / "Resources" / "start.command"
+    assert start.read_text().startswith("#!/bin/zsh") and "exec trackdigger" in start.read_text()
+    assert os.access(start, os.X_OK) and os.access(app / "MacOS" / "TrackDigger", os.X_OK)
+    assert "CFBundleExecutable" in (app / "Info.plist").read_text()
+    assert "osascript" in (app / "MacOS" / "TrackDigger").read_text()

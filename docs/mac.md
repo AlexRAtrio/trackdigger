@@ -4,7 +4,8 @@ Run once in a terminal:
 
     trackdigger launcher
 
-It puts **TrackDigger.command** on your Desktop. From then on, double-click it:
+It puts **TrackDigger.app** (with the logo) on your Desktop. From then on, double-click it; it
+opens Terminal and runs everything there:
 
 - It checks GitHub for a newer version and installs it first (only when something changed).
 - It starts TrackDigger, the Claude tools and the phone link, and turns the Tailscale Funnel

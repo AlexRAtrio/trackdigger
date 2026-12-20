@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -233,8 +234,8 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-LAUNCHER = """#!/bin/zsh
-# TrackDigger: double-click to start. Quit TrackDigger (or close this window) to stop everything.
+START = """#!/bin/zsh
+# TrackDigger: starts everything. Quit TrackDigger (Ctrl+C) or close this window to stop it all.
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 cd "$HOME"
 REPO=https://github.com/AlexRAtrio/trackdigger
@@ -242,7 +243,7 @@ latest=$(git ls-remote "$REPO" HEAD 2>/dev/null | cut -f1)
 saved=$(cat "$HOME/.trackdigger-installed" 2>/dev/null)
 if [ -n "$latest" ] && [ "$latest" != "$saved" ]; then
   echo "Updating TrackDigger..."
-  if uv tool install --reinstall --refresh --python-preference only-managed --python 3.12 \
+  if uv tool install --reinstall --refresh --python-preference only-managed --python 3.12 \\
       "git+$REPO" >/dev/null 2>&1; then
     echo "$latest" > "$HOME/.trackdigger-installed"
   else
@@ -252,17 +253,80 @@ fi
 exec trackdigger
 """
 
+# The app only opens Terminal and runs start.command in it.
+APP_EXEC = """#!/bin/zsh
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+osascript -e 'tell application "Terminal" to activate' \\
+  -e "tell application \\"Terminal\\" to do script \\"'$DIR/Resources/start.command'\\""
+"""
+
+INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>TrackDigger</string>
+<key>CFBundleDisplayName</key><string>TrackDigger</string>
+<key>CFBundleIdentifier</key><string>app.trackdigger.launcher</string>
+<key>CFBundleExecutable</key><string>TrackDigger</string>
+<key>CFBundleIconFile</key><string>TrackDigger</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSUIElement</key><false/>
+</dict></plist>
+"""
+
+
+def _make_icns(png: Path, dest: Path) -> bool:
+    """Build an .icns from the logo with macOS's own sips and iconutil."""
+    import subprocess
+    import tempfile
+
+    if not (shutil.which("sips") and shutil.which("iconutil")):
+        return False
+    with tempfile.TemporaryDirectory() as tmp:
+        iconset = Path(tmp) / "TrackDigger.iconset"
+        iconset.mkdir()
+        for size in (16, 32, 128, 256, 512):
+            for scale in (1, 2):
+                out = iconset / f"icon_{size}x{size}{'@2x' if scale == 2 else ''}.png"
+                px = str(size * scale)
+                subprocess.run(
+                    ["sips", "-z", px, px, str(png), "--out", str(out)],
+                    check=True,
+                    capture_output=True,
+                )
+        subprocess.run(
+            ["iconutil", "-c", "icns", str(iconset), "-o", str(dest)],
+            check=True,
+            capture_output=True,
+        )
+    return True
+
 
 def cmd_launcher(args, settings) -> int:
     import os
     import stat
 
     folder = Path(args.folder).expanduser() if args.folder else Path.home() / "Desktop"
-    folder.mkdir(parents=True, exist_ok=True)
-    dest = folder / "TrackDigger.command"
-    dest.write_text(LAUNCHER, encoding="utf-8")
-    os.chmod(dest, dest.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-    print(f"Made {dest}. Double-click it to start TrackDigger; quit or close its window to stop.")
+    app = folder / "TrackDigger.app"
+    if app.exists():
+        shutil.rmtree(app)
+    macos, res = app / "Contents" / "MacOS", app / "Contents" / "Resources"
+    macos.mkdir(parents=True)
+    res.mkdir(parents=True)
+    (app / "Contents" / "Info.plist").write_text(INFO_PLIST, encoding="utf-8")
+    for path, text in ((macos / "TrackDigger", APP_EXEC), (res / "start.command", START)):
+        path.write_text(text, encoding="utf-8")
+        os.chmod(path, path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    logo = Path(__file__).parent / "web" / "static" / "app-icon.png"
+    try:
+        icon = _make_icns(logo, res / "TrackDigger.icns")
+    except (OSError, subprocess.SubprocessError):
+        icon = False
+    old = folder / "TrackDigger.command"
+    if old.exists():
+        old.unlink()  # the first version of the launcher, replaced by the app
+    print(f"Made {app}{'' if icon else ' (without the logo: sips/iconutil not found)'}.")
+    print("Double-click it to start TrackDigger. Ctrl+C or closing its Terminal window stops it.")
     print("The first time, macOS may say it can't verify it: right-click it, choose Open.")
     return 0
 
