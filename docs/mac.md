@@ -12,4 +12,4 @@ It puts **TrackDigger.command** on your Desktop. From then on, double-click it:
 - To stop everything, press Ctrl+C or close the window. The Funnel is turned off again.
 
 The first time, macOS may refuse to open it: right-click it and choose Open.
-Turn the automatic Funnel off with `trackdigger config` (`auto_funnel = false`).
+Turn the automatic Funnel off by setting `auto_funnel = false` in the settings file (`trackdigger config` prints where it is).
