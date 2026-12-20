@@ -809,7 +809,8 @@ def serve(
         print(f"Claude connector: {mcp_public_url(settings, port)}  (see docs/mcp.md)")
     if open_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
-    uvicorn.run(app, host=host, port=port, log_level="warning")
+    # Claude keeps a stream open to /mcp; without a time limit Ctrl+C would wait for it forever.
+    uvicorn.run(app, host=host, port=port, log_level="warning", timeout_graceful_shutdown=2)
 
 
 def _keep_phone_index(engine: Engine, every: float = 15.0) -> None:
