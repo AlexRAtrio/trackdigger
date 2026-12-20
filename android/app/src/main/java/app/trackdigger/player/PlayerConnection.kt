@@ -79,6 +79,20 @@ class PlayerConnection(private val context: Context) {
         c.play()
     }
 
+    /** A spoken or typed request; PlaybackService decides what it means. */
+    fun playSearch(query: String) {
+        val c = controller ?: return
+        val item = MediaItem.Builder()
+            .setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery(query).build())
+            .build()
+        c.shuffleModeEnabled = false
+        c.setMediaItem(item)
+        c.prepare()
+        c.play()
+    }
+
+    val connected: Boolean get() = controller != null
+
     fun playNext(library: Library, songs: List<Song>) {
         val c = controller ?: return
         val items = songs.map {

@@ -5,4 +5,30 @@
 <p class="muted">Keep a copy of your library on your phone, over Wi-Fi, with <a href="https://syncthing.net">Syncthing</a>. The phone only receives: deleting or editing there never changes the library. Step by step: <code>docs/phone-sync.md</code> in the repo.</p>
 {% if request.query_params.get("error") %}<p class="notice">{{ request.query_params.get("error") }}</p>{% endif %}
 {% include "_phone_status.html" %}
+
+<h2>Android app</h2>
+<div class="panel">
+  <p>Artist pictures for the app: <b>{{ artist_pictures }}</b> of {{ artist_count }} artists (from Deezer, looked up while TrackDigger runs; artists Deezer doesn't know stay without one).</p>
+</div>
+
+<h2 id="reports">Problems reported from the phone</h2>
+{% set open_reports = reports | selectattr("status", "equalto", "open") | list %}
+{% if not reports %}
+<p class="muted">Nothing yet. In the app: ⋮ → Report a problem. Reports arrive here while TrackDigger runs (the app keeps them until then).</p>
+{% endif %}
+{% for r in reports %}
+<div class="panel" style="{{ 'opacity:.55' if r.status != 'open' }}">
+  <p style="white-space:pre-wrap">{{ r.text }}</p>
+  <p class="muted small">
+    {{ (r.reported_at or r.created_at)[:16] | replace("T", " ") }}
+    {% if r.context.screen %} · on {{ r.context.screen }}{% endif %}
+    {% if r.context.song %} · playing {{ r.context.song }}{% endif %}
+    {% if r.context.app %} · app {{ r.context.app }}{% endif %}
+  </p>
+  <form method="post" action="/phone/reports/{{ r.id }}" style="display:inline">
+    <input type="hidden" name="status" value="{{ 'open' if r.status != 'open' else 'done' }}">
+    <button class="small">{{ 'Reopen' if r.status != 'open' else 'Mark as done' }}</button>
+  </form>
+</div>
+{% endfor %}
 {% endblock %}

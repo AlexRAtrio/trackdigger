@@ -1,6 +1,8 @@
 package app.trackdigger.player
 
 import android.Manifest
+import android.app.SearchManager
+import android.provider.MediaStore
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -26,9 +28,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Category
-import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
@@ -42,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,7 +65,11 @@ import app.trackdigger.player.ui.GenresTab
 import app.trackdigger.player.ui.Message
 import app.trackdigger.player.ui.MiniPlayer
 import app.trackdigger.player.ui.Nav
+import app.trackdigger.player.ui.NameDialog
 import app.trackdigger.player.ui.NowPlaying
+import app.trackdigger.player.ui.OwnPlaylistScreen
+import app.trackdigger.player.ui.PickPlaylistDialog
+import app.trackdigger.player.ui.ReportDialog
 import app.trackdigger.player.ui.PlaylistScreen
 import app.trackdigger.player.ui.PlaylistsTab
 import app.trackdigger.player.ui.SearchTab
@@ -70,13 +79,29 @@ import app.trackdigger.player.ui.TrackDiggerTheme
 import app.trackdigger.player.ui.Wordmark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    /** "Play Norah Jones on TrackDigger" from Gemini / Google Assistant, waiting to be played. */
+    private val voice = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { TrackDiggerTheme { App() } }
+        handle(intent)
+        setContent { TrackDiggerTheme { App(voice.value) { voice.value = null } } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent?) {
+        if (intent?.action == MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
+            voice.value = intent.getStringExtra(SearchManager.QUERY) ?: ""
+        }
     }
 }
 
@@ -87,13 +112,14 @@ sealed interface Route {
     data class Album(val key: String) : Route
     data class Genre(val name: String) : Route
     data class Playlist(val id: String) : Route
+    data class Own(val id: String) : Route
     data object Playing : Route
 }
 
 private const val FOLDER = "folder"
 
 @Composable
-fun App() {
+fun App(voice: String?, onVoiceDone: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { PlaybackService.prefs(context) }
     var folder by remember { mutableStateOf(prefs.getString(FOLDER, null)?.let(Uri::parse)) }
@@ -119,6 +145,9 @@ fun App() {
         onDispose { player.release() }
     }
     LaunchedEffect(Unit) { while (true) { player.tick(); delay(500) } }
+    LaunchedEffect(voice, player.connected) {
+        if (voice != null && player.connected) { player.playSearch(voice); onVoiceDone() }
+    }
 
     // Load the index, and again whenever Syncthing brings a new one.
     LaunchedEffect(folder) {
@@ -160,6 +189,18 @@ private fun Main(library: Library, player: PlayerConnection, onFolder: () -> Uni
     var tab by rememberSaveable { mutableStateOf(Tab.Artists) }
     val stack = remember { mutableStateListOf<Route>() }
     BackHandler(enabled = stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) }
+    val context = LocalContext.current
+    val store = remember { PlaylistStore(context) }
+    val reports = remember { Reports(context) }
+    var adding by remember { mutableStateOf<List<PlaylistEntry>?>(null) }
+    var naming by remember { mutableStateOf<List<PlaylistEntry>?>(null) }
+    var reporting by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var waiting by remember { mutableStateOf(reports.pending().size) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(library.index.reportUrl) {
+        while (true) { waiting = reports.flush(library.index.reportUrl); delay(5 * 60_000) }
+    }
 
     val nav = Nav(
         library = library,
@@ -167,6 +208,7 @@ private fun Main(library: Library, player: PlayerConnection, onFolder: () -> Uni
         actions = SongActions(
             playNext = { player.playNext(library, listOf(it)) },
             addToQueue = { player.addToQueue(library, listOf(it)) },
+            addToPlaylist = { adding = listOf(PlaylistEntry("song", it.id)) },
             openAlbum = { s -> stack.add(Route.Album(s.group + "\u0000" + s.album)) },
             openArtist = { s -> stack.add(Route.Artist(s.group)) },
         ),
@@ -175,6 +217,10 @@ private fun Main(library: Library, player: PlayerConnection, onFolder: () -> Uni
         openGenre = { stack.add(Route.Genre(it)) },
         openPlaylist = { stack.add(Route.Playlist(it)) },
         playingId = player.current?.mediaId,
+        store = store,
+        addTo = { adding = it },
+        openOwn = { stack.add(Route.Own(it)) },
+        newPlaylist = { naming = emptyList() },
     )
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -189,7 +235,16 @@ private fun Main(library: Library, player: PlayerConnection, onFolder: () -> Uni
             }
             Wordmark(28)
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = onFolder) { Icon(Icons.Rounded.Folder, "Change music folder", tint = TD.muted) }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Menu", tint = TD.muted) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (waiting > 0) "Report a problem ($waiting waiting)" else "Report a problem") },
+                        onClick = { menu = false; reporting = true },
+                    )
+                    DropdownMenuItem(text = { Text("Change music folder") }, onClick = { menu = false; onFolder() })
+                }
+            }
         }
         Box(Modifier.weight(1f)) {
             when (val r = stack.lastOrNull()) {
@@ -204,6 +259,7 @@ private fun Main(library: Library, player: PlayerConnection, onFolder: () -> Uni
                 is Route.Album -> AlbumScreen(nav, r.key)
                 is Route.Genre -> GenreScreen(nav, r.name)
                 is Route.Playlist -> PlaylistScreen(nav, r.id)
+                is Route.Own -> OwnPlaylistScreen(nav, r.id) { stack.removeAt(stack.lastIndex) }
                 Route.Playing -> NowPlaying(player) { stack.add(Route.Artist(it)) }
             }
         }
@@ -235,6 +291,43 @@ private fun Main(library: Library, player: PlayerConnection, onFolder: () -> Uni
                     ),
                 )
             }
+        }
+    }
+    adding?.let { entries ->
+        PickPlaylistDialog(store, onDismiss = { adding = null }) { id ->
+            if (id == null) naming = entries else store.add(id, entries)
+            adding = null
+        }
+    }
+    naming?.let { entries ->
+        NameDialog("New playlist", "", onDismiss = { naming = null }) { name ->
+            val p = store.create(name, entries)
+            naming = null
+            if (entries.isEmpty()) stack.add(Route.Own(p.id))
+        }
+    }
+    if (reporting) {
+        ReportDialog(onDismiss = { reporting = false }) { text ->
+            reporting = false
+            val where = when (val r = stack.lastOrNull()) {
+                null -> tab.label
+                is Route.Artist -> "Artist ${r.name}"
+                is Route.Album -> "Album ${r.key.substringAfter('\u0000')}"
+                is Route.Genre -> "Genre ${r.name}"
+                is Route.Playlist -> "Playlist ${r.id}"
+                is Route.Own -> "Own playlist ${store.get(r.id)?.name}"
+                Route.Playing -> "Now playing"
+            }
+            val song = player.current?.mediaMetadata?.let { "${it.artist} – ${it.title}" }
+            val ctx = buildMap {
+                put("screen", where)
+                put("app", BuildConfig.VERSION_NAME)
+                put("phone", "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
+                if (song != null) put("song", song)
+            }
+            reports.add(Report(text = text, context = ctx))
+            waiting = reports.pending().size
+            scope.launch { waiting = reports.flush(library.index.reportUrl) }
         }
     }
 }

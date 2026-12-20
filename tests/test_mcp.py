@@ -184,3 +184,34 @@ def test_from_outside_only_the_secret_mcp_link_answers(settings, engine):
             in page.text
         )
         assert c.post("/mcp/s3cret", json=init, headers=accept).status_code == 200
+
+
+def test_phone_reports_arrive_through_the_tunnel_and_show_up(settings, engine):
+    from fastapi.testclient import TestClient
+
+    from trackdigger.mcp_server import LibraryTools
+    from trackdigger.web.app import create_app
+
+    settings.mcp_token = "s3cret"
+    app = create_app(settings, engine=engine, with_mcp=True)
+    funnel = {"Host": "alex-mac.tail1234.ts.net", "X-Forwarded-For": "34.1.2.3"}
+    report = {
+        "id": "r1",
+        "text": "Shuffle repeats songs",
+        "at": "2026-12-20T13:00:00+01:00",
+        "context": {"screen": "Album", "song": "Toes", "app": "0.2.0"},
+    }
+    with TestClient(app, base_url="http://127.0.0.1:8765") as c:
+        assert c.post("/mcp/s3cret/report", json=report, headers=funnel).status_code == 200
+        # sent twice (the phone retries): stored once
+        assert (
+            c.post("/mcp/s3cret/mcp/s3cret/report", json=report, headers=funnel).status_code == 200
+        )
+        assert c.post("/mcp/wrong/report", json=report, headers=funnel).status_code == 404
+        page = c.get("/phone").text
+        assert "Shuffle repeats songs" in page and "Toes" in page
+        found = LibraryTools(engine).phone_reports()
+        assert len(found) == 1 and found[0]["context"]["screen"] == "Album"
+        rid = found[0]["id"]
+        assert c.post(f"/phone/reports/{rid}", data={"status": "done"}).status_code == 200
+        assert LibraryTools(engine).phone_reports() == []

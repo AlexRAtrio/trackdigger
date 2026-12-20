@@ -62,7 +62,8 @@ they share the web UI's jobs, so a sync started by Claude shows up in the UI.
 Reading (always available): `library_overview`, `search_songs`, `get_song`, `list_artists`,
 `find_problems` (placeholder titles like "Pista 03", missing artists, similar artist spellings,
 duplicates, "(Official Video)" leftovers, album-artist mismatches, no genre), `review_queue`,
-`mixes_pending`, `playlists_status`, `job_status`.
+`mixes_pending`, `playlists_status`, `job_status`, `phone_reports` (problems reported from the
+Android app).
 
 Planning (change nothing): `plan_edit_songs`, `plan_merge_artists`, `plan_delete_songs`. Each
 returns the before and after of every song and a `plan_id`.

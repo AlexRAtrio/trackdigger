@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,8 +42,12 @@ object Covers {
             withContext(Dispatchers.IO) {
                 val r = MediaMetadataRetriever()
                 try {
-                    r.setDataSource(context, uri)
-                    val bytes = r.embeddedPicture ?: return@withContext null
+                    val bytes = if (uri.toString().endsWith(".jpg", ignoreCase = true)) {
+                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    } else {
+                        r.setDataSource(context, uri)
+                        r.embeddedPicture
+                    } ?: return@withContext null
                     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
                     var sample = 1
@@ -63,13 +68,13 @@ object Covers {
 }
 
 @Composable
-fun Cover(key: String, uri: Uri?, size: Dp, radius: Dp = 10.dp, px: Int = 256) {
+fun Cover(key: String, uri: Uri?, size: Dp, radius: Dp = 10.dp, px: Int = 256, round: Boolean = false) {
     val context = LocalContext.current
     val image by produceState<ImageBitmap?>(null, key) {
         value = if (uri == null) null else Covers.load(context, "$key@$px", uri, px)
     }
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(radius)).background(TD.glass),
+        Modifier.size(size).clip(if (round) CircleShape else RoundedCornerShape(radius)).background(TD.glass),
         contentAlignment = Alignment.Center,
     ) {
         val img = image

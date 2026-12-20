@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +40,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.trackdigger.player.Album
 import app.trackdigger.player.Library
+import app.trackdigger.player.PlaylistEntry
+import app.trackdigger.player.PlaylistStore
 import app.trackdigger.player.Song
 
 /** Everything a list screen needs to start music and move around. */
@@ -51,6 +54,10 @@ class Nav(
     val openGenre: (String) -> Unit,
     val openPlaylist: (String) -> Unit,
     val playingId: String?,
+    val store: PlaylistStore,
+    val addTo: (List<PlaylistEntry>) -> Unit,
+    val openOwn: (String) -> Unit,
+    val newPlaylist: () -> Unit,
 )
 
 @Composable
@@ -75,7 +82,9 @@ fun ArtistsTab(nav: Nav) {
             ListRow(
                 a.name, "${a.count} songs" + if (a.albums.isNotEmpty()) " · ${a.albums.size} albums" else "",
                 leading = {
-                    Cover(a.name + "\u0000" + (first?.album ?: first?.id), first?.let { nav.library.uri(it) }, 48.dp, px = 128)
+                    val pic = nav.library.artistImage(a.name)
+                    if (pic != null) Cover("artist:" + a.name, pic, 48.dp, px = 128, round = true)
+                    else Cover(a.name + "\u0000" + (first?.album ?: first?.id), first?.let { nav.library.uri(it) }, 48.dp, px = 128)
                 },
                 onClick = { nav.openArtist(a.name) },
             )
@@ -119,15 +128,34 @@ fun GenresTab(nav: Nav) {
 @Composable
 fun PlaylistsTab(nav: Nav) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("Your playlists")
+                Spacer(Modifier.weight(1f))
+                GradientButton("New", Icons.Rounded.Add, nav.newPlaylist)
+            }
+        }
+        items(nav.store.all, key = { "own:" + it.id }) { p ->
+            val songs = nav.library.expand(p)
+            ListRow(p.name, "${p.entries.size} steps · ${songs.size} songs", leading = {
+                val s = songs.firstOrNull()
+                Cover("own:" + p.id, s?.let { nav.library.uri(it) }, 48.dp, px = 128)
+            }, onClick = { nav.openOwn(p.id) })
+        }
+        if (nav.store.all.isEmpty()) {
+            item {
+                Text(
+                    "Make one with New, or long-press a song (or use the + next to Play on an album, artist or genre).",
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
         item { SectionTitle("From your YouTube playlists") }
         items(nav.library.playlists, key = { it.first.id }) { (p, songs) ->
             ListRow(p.title, "${songs.size} songs", leading = {
                 val s = songs.firstOrNull()
                 Cover(p.id, s?.let { nav.library.uri(it) }, 48.dp, px = 128)
             }, onClick = { nav.openPlaylist(p.id) })
-        }
-        if (nav.library.playlists.isEmpty()) {
-            item { Text("No playlists yet.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
         }
     }
 }
@@ -167,9 +195,18 @@ fun ArtistScreen(nav: Nav, name: String) {
     val a = nav.library.artist(name) ?: return
     SongList(nav, a.loose, header = {
         Column(Modifier.padding(horizontal = 16.dp)) {
+            nav.library.artistImage(a.name)?.let { pic ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    Cover("artist:" + a.name, pic, 200.dp, px = 600, round = true)
+                }
+                Spacer(Modifier.height(10.dp))
+            }
             Text(a.name, style = MaterialTheme.typography.headlineMedium)
             Text("${a.count} songs", style = MaterialTheme.typography.bodySmall)
-            PlayShuffle({ nav.play(a.allSongs, 0, false) }, { nav.play(a.allSongs, 0, true) })
+            PlayShuffle(
+                { nav.play(a.allSongs, 0, false) }, { nav.play(a.allSongs, 0, true) },
+                { nav.addTo(listOf(PlaylistEntry("artist", a.name))) },
+            )
             a.albums.forEach { al ->
                 Row(
                     Modifier.fillMaxWidth().clickable { nav.openAlbum(al.key) }.padding(vertical = 6.dp),
@@ -204,7 +241,10 @@ fun AlbumScreen(nav: Nav, key: String) {
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.clickable { nav.openArtist(al.artist) },
             )
-            PlayShuffle({ nav.play(al.songs, 0, false) }, { nav.play(al.songs, 0, true) })
+            PlayShuffle(
+                { nav.play(al.songs, 0, false) }, { nav.play(al.songs, 0, true) },
+                { nav.addTo(listOf(PlaylistEntry("album", al.key))) },
+            )
         }
     })
 }
@@ -218,7 +258,10 @@ fun GenreScreen(nav: Nav, genre: String) {
             Column(Modifier.padding(horizontal = 16.dp)) {
                 Text(genre, style = MaterialTheme.typography.headlineMedium)
                 Text("${songs.size} songs · ${artists.size} artists", style = MaterialTheme.typography.bodySmall)
-                PlayShuffle({ nav.play(songs, 0, false) }, { nav.play(songs, 0, true) })
+                PlayShuffle(
+                    { nav.play(songs, 0, false) }, { nav.play(songs, 0, true) },
+                    { nav.addTo(listOf(PlaylistEntry("genre", genre))) },
+                )
             }
         }
         items(artists, key = { it.first }) { (name, s) ->

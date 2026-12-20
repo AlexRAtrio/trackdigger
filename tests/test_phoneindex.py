@@ -35,3 +35,31 @@ def test_index_lists_written_songs_and_playlists_and_only_rewrites_on_change(eng
     assert keeper.check() is True
     data = json.loads(path.read_text(encoding="utf-8"))
     assert {s["id"]: s["genre"] for s in data["songs"]}[t.video_id] == "Jazz"
+
+
+def test_artist_pictures_only_for_matching_names_and_listed_in_the_index(engine, settings):
+    from trackdigger import artistpics
+
+    settings.auto_approve = 0.0
+    engine.add_playlist(URL)
+    engine.run()
+    names = artistpics.artists(engine)
+    assert names
+    jpeg = b"\xff\xd8\xff" + b"0" * 100
+
+    def fake_json(url, params=None):
+        q = (params or {}).get("q", "")
+        if q == names[0]:
+            return {"data": [{"name": q.upper(), "picture_xl": "https://img.test/a.jpg"}]}
+        return {"data": [{"name": "Someone Else", "picture_xl": "https://img.test/b.jpg"}]}
+
+    engine.http.get_json = fake_json
+    engine.http.get_bytes = lambda url: jpeg
+    assert artistpics.fetch_missing(engine) == 1
+    data = phoneindex.build(engine, report_url="https://x.test/mcp/t/report")
+    assert list(data["artist_images"]) == [names[0]]
+    assert (engine.library / data["artist_images"][names[0]]).read_bytes() == jpeg
+    assert data["report_url"] == "https://x.test/mcp/t/report"
+    # misses are remembered: no second lookup
+    engine.http.get_json = lambda *a, **k: (_ for _ in ()).throw(AssertionError("asked again"))
+    assert artistpics.fetch_missing(engine) == 0

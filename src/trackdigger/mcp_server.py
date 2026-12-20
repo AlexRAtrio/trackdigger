@@ -279,6 +279,21 @@ class LibraryTools:
             )
         return out
 
+    def phone_reports(self, include_done: bool = False) -> list[dict]:
+        """Problems Àlex reported from the Android app (newest first), with what was playing and
+        which screen was open. Open ones only unless include_done."""
+        rows = self.state.phone_reports(None if include_done else "open")
+        return [
+            {
+                "id": r["id"],
+                "text": r["text"],
+                "status": r["status"],
+                "reported_at": r["reported_at"] or r["created_at"],
+                "context": r["context"],
+            }
+            for r in rows
+        ]
+
     def review_queue(self) -> list[dict]:
         """Songs waiting for a decision, with the match the app found."""
         return [
@@ -577,7 +592,7 @@ class LibraryTools:
 
 READ_TOOLS = (
     "library_overview", "search_songs", "get_song", "list_artists", "find_problems",
-    "review_queue", "mixes_pending", "playlists_status", "job_status",
+    "review_queue", "mixes_pending", "playlists_status", "job_status", "phone_reports",
 )  # fmt: skip
 PLAN_TOOLS = ("plan_edit_songs", "plan_merge_artists", "plan_delete_songs")
 CHANGE_TOOLS = (

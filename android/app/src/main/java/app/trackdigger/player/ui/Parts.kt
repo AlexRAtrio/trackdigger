@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.DropdownMenu
@@ -80,10 +81,19 @@ fun GradientButton(label: String, icon: ImageVector?, onClick: () -> Unit, modif
 }
 
 @Composable
-fun PlayShuffle(onPlay: () -> Unit, onShuffle: () -> Unit) {
+fun PlayShuffle(onPlay: () -> Unit, onShuffle: () -> Unit, onAdd: (() -> Unit)? = null) {
     Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         GradientButton("Play", Icons.Rounded.PlayArrow, onPlay)
         GradientButton("Shuffle", Icons.Rounded.Shuffle, onShuffle)
+        if (onAdd != null) {
+            Row(
+                Modifier.clip(RoundedCornerShape(999.dp)).glass(999).clickable(onClick = onAdd)
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to playlist", tint = TD.text)
+            }
+        }
     }
 }
 
@@ -91,6 +101,7 @@ fun PlayShuffle(onPlay: () -> Unit, onShuffle: () -> Unit) {
 class SongActions(
     val playNext: (Song) -> Unit,
     val addToQueue: (Song) -> Unit,
+    val addToPlaylist: (Song) -> Unit,
     val openAlbum: (Song) -> Unit,
     val openArtist: (Song) -> Unit,
 )
@@ -137,6 +148,7 @@ fun SongRow(
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("Play next") }, onClick = { menu = false; actions.playNext(song) })
             DropdownMenuItem(text = { Text("Add to queue") }, onClick = { menu = false; actions.addToQueue(song) })
+            DropdownMenuItem(text = { Text("Add to playlist…") }, onClick = { menu = false; actions.addToPlaylist(song) })
             if (song.album != null) {
                 DropdownMenuItem(text = { Text("Go to album") }, onClick = { menu = false; actions.openAlbum(song) })
             }

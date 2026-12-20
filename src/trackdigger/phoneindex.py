@@ -25,7 +25,7 @@ INDEX_NAME = ".trackdigger-library.json"
 FORMAT = 1
 
 
-def build(engine: Engine) -> dict:
+def build(engine: Engine, report_url: str | None = None) -> dict:
     """The index as a dict: songs with paths relative to the library, and playlists."""
     roots = [engine.library, engine.library.resolve()]
     genres = engine.state.artist_genres()
@@ -69,7 +69,13 @@ def build(engine: Engine) -> dict:
             else:  # a mix that was split: its parts, in order
                 ids.extend(sorted(k for k in known if k.startswith(vid + "~")))
         playlists.append({"id": f"yt:{p.id}", "title": p.title or p.url, "songs": ids})
-    return {"format": FORMAT, "songs": songs, "playlists": playlists}
+    from . import artistpics
+
+    data = {"format": FORMAT, "songs": songs, "playlists": playlists}
+    data["artist_images"] = artistpics.existing(engine)
+    if report_url:
+        data["report_url"] = report_url
+    return data
 
 
 def _relative(path: Path, roots: list[Path]) -> Path | None:
@@ -91,9 +97,9 @@ def _ordered_items(engine: Engine, playlist_id: int) -> list[str]:
     return [r["video_id"] for r in rows]
 
 
-def write(engine: Engine) -> bool:
+def write(engine: Engine, report_url: str | None = None) -> bool:
     """Write the index if it changed. True if the file was (re)written."""
-    data = build(engine)
+    data = build(engine, report_url)
     body = json.dumps(data, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
     path = engine.library / INDEX_NAME
     digest = hashlib.sha256(body.encode()).hexdigest()
@@ -115,12 +121,13 @@ class Keeper:
     it takes milliseconds even for a few thousand songs, and the file is only touched when
     its content differs."""
 
-    def __init__(self, engine: Engine):
+    def __init__(self, engine: Engine, report_url: str | None = None):
         self.engine = engine
+        self.report_url = report_url
 
     def check(self) -> bool:
         try:
-            return write(self.engine)
+            return write(self.engine, self.report_url)
         except Exception:  # noqa: BLE001 - never break the app over the index
             log.debug("phone index failed", exc_info=True)
             return False

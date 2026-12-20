@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import secrets
 import threading
 import webbrowser
@@ -19,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .. import __version__, ai, importer, library, tidy
+from .. import __version__, ai, artistpics, importer, library, tidy
 from ..config import Settings, save_settings
 from ..phonesync import (
     Status,
@@ -73,9 +74,14 @@ def create_app(
         # through a tunnel (Tailscale Funnel, ngrok...) or names another host only gets the
         # MCP tools, and only at the secret path.
         path = request.url.path.rstrip("/")
+        report_path = f"{secret_path}/report" if secret_path else None
         if secret_path and request.url.path != secret_path and path.endswith(secret_path):
             request.scope["path"] = path = secret_path  # a tunnel that keeps its mount path
-        if _from_outside(request) and (secret_path is None or path != secret_path):
+        elif report_path and request.url.path != report_path and path.endswith(report_path):
+            request.scope["path"] = path = report_path
+        if _from_outside(request) and (
+            secret_path is None or path not in (secret_path, report_path)
+        ):
             return Response("Not found", status_code=404)
         return await call_next(request)
 
@@ -626,7 +632,36 @@ def create_app(
 
     @app.get("/phone", response_class=HTMLResponse)
     def phone(request: Request):
-        return page(request, "phone.html", **phone_context())
+        return page(
+            request,
+            "phone.html",
+            reports=eng().state.phone_reports(),
+            artist_pictures=len(artistpics.existing(eng())),
+            artist_count=len(artistpics.artists(eng())),
+            **phone_context(),
+        )
+
+    @app.post("/phone/reports/{report_id}")
+    def phone_report_status(report_id: int, status: str = Form("done")):
+        eng().state.set_phone_report_status(report_id, "done" if status == "done" else "open")
+        return RedirectResponse("/phone#reports", status_code=303)
+
+    if token:
+
+        @app.post(f"/mcp/{token}/report")
+        async def phone_report(request: Request):
+            """The Android app's "Report a problem": stored here for you (and Claude) to see."""
+            try:
+                body = await request.json()
+            except ValueError:
+                raise HTTPException(400, "Expected JSON") from None
+            text = str(body.get("text") or "").strip()[:4000]
+            if not text:
+                raise HTTPException(400, "Empty report")
+            context = body.get("context") if isinstance(body.get("context"), dict) else {}
+            key = str(body.get("id") or "")[:80] or None
+            eng().state.add_phone_report(key or text[:80], text, context, body.get("at"))
+            return {"ok": True}
 
     @app.get("/phone/status", response_class=HTMLResponse)
     def phone_status(request: Request):
@@ -814,13 +849,26 @@ def serve(
 
 
 def _keep_phone_index(engine: Engine, every: float = 15.0) -> None:
-    """Keep .trackdigger-library.json (for the Android player) in step with the library."""
+    """Keep .trackdigger-library.json (for the Android player) in step with the library,
+    and look up artist pictures now and then."""
     import time
 
     from ..phoneindex import Keeper
 
-    keeper = Keeper(engine)
+    token = engine.settings.mcp_token
+    report_url = None
+    if token and engine.settings.mcp_in_ui:
+        name = tailscale_name()
+        report_url = f"https://{name}/mcp/{token}/report" if name else None
+    keeper = Keeper(engine, report_url)
+    last_pictures = 0.0
     while True:
+        if time.time() - last_pictures > 6 * 3600:
+            last_pictures = time.time()
+            try:
+                artistpics.fetch_missing(engine)
+            except Exception:  # noqa: BLE001 - pictures are a nice-to-have
+                logging.getLogger(__name__).debug("artist pictures failed", exc_info=True)
         keeper.check()
         time.sleep(every)
 

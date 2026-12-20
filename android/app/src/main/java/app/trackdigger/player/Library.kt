@@ -34,6 +34,8 @@ data class LibraryIndex(
     val format: Int = 1,
     val songs: List<Song> = emptyList(),
     val playlists: List<IndexPlaylist> = emptyList(),
+    @SerialName("artist_images") val artistImages: Map<String, String> = emptyMap(),
+    @SerialName("report_url") val reportUrl: String? = null,
 )
 
 data class Album(val artist: String, val name: String, val year: Int?, val songs: List<Song>) {
@@ -90,6 +92,50 @@ class Library(val index: LibraryIndex, private val tree: Uri) {
 
     /** The file of a song, inside the folder the user picked. */
     fun uri(song: Song): Uri = songUri(tree, song.path)
+
+    /** The artist's picture TrackDigger saved, if there is one. */
+    fun artistImage(name: String): Uri? = index.artistImages[name]?.let { songUri(tree, it) }
+
+    fun genreSongs(name: String): List<Song> = genres.firstOrNull { it.first == name }?.second ?: emptyList()
+
+    /**
+     * What to play for a spoken or typed request ("Norah Jones", "Feels Like Home", "jazz",
+     * "ita"): an artist, album, playlist or genre with that name, else the songs that match.
+     * An empty request plays everything, shuffled.
+     */
+    fun resolve(query: String, own: List<OwnPlaylist> = emptyList()): List<Song> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return songs.shuffled()
+        fun same(a: String?) = a != null && a.trim().lowercase() == q
+        artists.firstOrNull { same(it.name) }?.let { return it.allSongs }
+        own.firstOrNull { same(it.name) }?.let { return expand(it) }
+        playlists.firstOrNull { same(it.first.title) }?.let { return it.second }
+        albums.firstOrNull { same(it.name) }?.let { return it.songs }
+        genres.firstOrNull { same(it.first) }?.let { return it.second.shuffled() }
+        artists.firstOrNull { it.name.lowercase().contains(q) }?.let { return it.allSongs }
+        songs.filter { same(it.title) }.takeIf { it.isNotEmpty() }?.let { return it }
+        return search(query)
+    }
+
+    /** A playlist of your own, as songs, in its order. */
+    fun expand(p: OwnPlaylist): List<Song> = p.entries.flatMap { e ->
+        when (e.kind) {
+            "song" -> listOfNotNull(byId[e.ref])
+            "album" -> album(e.ref)?.songs ?: emptyList()
+            "artist" -> artist(e.ref)?.allSongs ?: emptyList()
+            "genre" -> genreSongs(e.ref)
+            else -> emptyList()
+        }
+    }
+
+    fun describe(e: PlaylistEntry): Pair<String, String> = when (e.kind) {
+        "song" -> byId[e.ref]?.let { it.title to "Song · ${it.artistName}" } ?: (e.ref to "Song (gone)")
+        "album" -> album(e.ref)?.let { it.name to "Album · ${it.artist} · ${it.songs.size} songs" }
+            ?: (e.ref.substringAfter('\u0000') to "Album (gone)")
+        "artist" -> artist(e.ref)?.let { it.name to "Artist · ${it.count} songs" } ?: (e.ref to "Artist (gone)")
+        "genre" -> e.ref to "Genre · ${genreSongs(e.ref).size} songs"
+        else -> e.ref to e.kind
+    }
 
     companion object {
         const val INDEX_NAME = ".trackdigger-library.json"

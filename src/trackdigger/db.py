@@ -92,6 +92,15 @@ CREATE TABLE IF NOT EXISTS ai_proposals (
     note TEXT,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS phone_reports (
+    id INTEGER PRIMARY KEY,
+    key TEXT UNIQUE,
+    text TEXT NOT NULL,
+    context TEXT,
+    status TEXT NOT NULL DEFAULT 'open',
+    reported_at TEXT,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS artist_genres (
     artist_key TEXT PRIMARY KEY,
     artist TEXT NOT NULL,
@@ -617,6 +626,32 @@ class State:
     def set_mix_status(self, video_id: str, status: str) -> None:
         with self.lock, self.conn:
             self.conn.execute("UPDATE mixes SET status = ? WHERE video_id = ?", (status, video_id))
+
+    def add_phone_report(self, key: str, text: str, context: dict, reported_at: str | None) -> bool:
+        """A bug report sent by the Android app. The same report (key) is stored once."""
+        with self.lock, self.conn:
+            cur = self.conn.execute(
+                "INSERT OR IGNORE INTO phone_reports (key, text, context, reported_at, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (key, text, json.dumps(context, ensure_ascii=False), reported_at, now()),
+            )
+        return cur.rowcount > 0
+
+    def phone_reports(self, status: str | None = None) -> list[dict]:
+        sql = "SELECT * FROM phone_reports" + (" WHERE status = ?" if status else "")
+        rows = self._all(sql + " ORDER BY id DESC", (status,) if status else ())
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["context"] = json.loads(d["context"] or "{}")
+            out.append(d)
+        return out
+
+    def set_phone_report_status(self, report_id: int, status: str) -> None:
+        with self.lock, self.conn:
+            self.conn.execute(
+                "UPDATE phone_reports SET status = ? WHERE id = ?", (status, report_id)
+            )
 
     def add_ai_proposal(self, kind: str, payload: dict, reason: str) -> bool:
         """Store a proposal. The same proposal (even one you rejected) is never stored twice."""

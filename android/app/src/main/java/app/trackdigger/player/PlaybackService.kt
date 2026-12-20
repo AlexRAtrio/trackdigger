@@ -16,6 +16,8 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
+import java.util.concurrent.Executors
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -28,6 +30,27 @@ class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private val handler = Handler(Looper.getMainLooper())
     private val sleepRunnable = Runnable { player.pause(); setSleep(0L) }
+    private val background = MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor())
+    private var library: Library? = null
+    private var libraryStamp = -1L
+
+    /** The library as the app last opened it, reloaded when Syncthing brought a new index. */
+    private fun library(): Library? {
+        val tree = prefs(this).getString("folder", null)?.let(android.net.Uri::parse) ?: return null
+        val stamp = Library.indexStamp(this, tree)
+        if (library == null || stamp != libraryStamp) {
+            library = Library.load(this, tree)
+            libraryStamp = stamp
+        }
+        return library
+    }
+
+    private fun searchItems(query: String): List<MediaItem> {
+        val lib = library() ?: return emptyList()
+        return lib.resolve(query, PlaylistStore(this).all).map {
+            item(it.id, lib.uri(it), it.title, it.artistName, it.album)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -70,6 +93,7 @@ class PlaybackService : MediaSessionService() {
         saveQueue()
         handler.removeCallbacks(sleepRunnable)
         session?.run { player.release(); release() }
+        background.shutdown()
         session = null
         super.onDestroy()
     }
@@ -101,12 +125,16 @@ class PlaybackService : MediaSessionService() {
         }
 
         // Items from the app carry the file in requestMetadata; rebuild them so they can play.
+        // A spoken request ("play Norah Jones on TrackDigger") arrives as a search query.
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>,
-        ): ListenableFuture<MutableList<MediaItem>> =
-            Futures.immediateFuture(mediaItems.map { playable(it) }.toMutableList())
+        ): ListenableFuture<MutableList<MediaItem>> {
+            val query = mediaItems.firstNotNullOfOrNull { it.requestMetadata.searchQuery }
+                ?: return Futures.immediateFuture(mediaItems.map { playable(it) }.toMutableList())
+            return background.submit<MutableList<MediaItem>> { searchItems(query).toMutableList() }
+        }
     }
 
     /** minutes > 0: pause after that long. 0: pause at the end of this song. -1: cancel. */

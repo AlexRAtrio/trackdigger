@@ -15,16 +15,30 @@ the library changes (while the web UI runs, and after `sync`, `import` and `regr
 copies it to the phone with the music, and the app reads it: artists, albums, genres, playlists
 and file paths, without scanning every file. Covers come from the MP3s themselves.
 
-## What it does (0.1)
+## What it does (0.2)
 
-- Artists, Albums, Genres, Playlists (your YouTube playlists) and Search.
+- Artists (with pictures), Albums, Genres, Playlists and Search.
 - Gapless playback, queue (play next, add to queue, remove, jump), shuffle, repeat.
 - Lock screen, notification, Bluetooth and headset controls; pauses when headphones come out.
-- Sleep timer (minutes, or the end of the current song).
-- The queue is kept when the app is closed.
+- Sleep timer (minutes, or the end of the current song). The queue is kept when the app closes.
+- **Your own playlists.** Playlists tab → New, or long-press a song → "Add to playlist…", or
+  the + next to Play on an album, artist or genre. A playlist is only an order of steps (songs,
+  albums, artists, genres), so the same songs can be in as many playlists as you like. They are
+  kept on the phone only.
+- **Report a problem** (⋮ menu, top right). Write what went wrong; the app adds the screen, the
+  song playing, the app version and the phone. Reports wait on the phone until TrackDigger runs on
+  the computer with the Tailscale Funnel on, then go to the Phone page ("Problems reported from
+  the phone"), where Claude can also read them with the `phone_reports` tool.
+- **Voice.** "Hey Google, play Norah Jones on TrackDigger" (Gemini or Google Assistant) plays
+  an artist, one of your playlists, a YouTube playlist, an album, a genre or a song, in that
+  order of preference. "Play something on TrackDigger" shuffles everything. Voice can't make
+  playlists; the Claude app on Android can't control other apps.
 
-Next: equaliser, favourites, "send to Review", and your own playlists on the phone (an ordering
-of songs, albums or artists; the same song can be in as many as you like).
+Artist pictures: while it runs, TrackDigger looks each artist up on Deezer (only exact name
+matches) and saves the picture in `.artists/` in the library, so Syncthing brings it along. The
+Phone page shows how many artists have one.
+
+Next: equaliser, favourites and "send to Review".
 
 ## Building
 
