@@ -8,8 +8,14 @@
 
 <div class="panel">
   <form method="post" action="/discover/scan" class="row">
+    {% if watch.checking %}
+    <button class="primary" disabled>Checking…</button>
+    <span class="muted">Looking through your playlists, this takes a minute or two. This page updates by itself.</span>
+    <meta http-equiv="refresh" content="5">
+    {% else %}
     <button class="primary">Check YouTube now</button>
     <span class="muted">Last check: {{ watch.last or "not yet" }}</span>
+    {% endif %}
   </form>
 </div>
 

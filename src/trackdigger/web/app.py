@@ -726,8 +726,10 @@ def create_app(
         e = eng()
         try:
             playlist_id = discovery.answer(e, kind, ident, choice)
-        except (KeyError, ValueError):
-            raise HTTPException(404) from None
+        except KeyError:  # already answered (another tab, the menu-bar pop-up): nothing to do
+            playlist_id = None
+        except ValueError:
+            raise HTTPException(400) from None
         if playlist_id is not None:
             _start_queued(e)  # now, or as soon as the sync that is running has finished
         if "application/json" in request.headers.get("accept", ""):
@@ -736,7 +738,9 @@ def create_app(
 
     @app.post("/discover/scan")
     def discover_scan():
-        threading.Thread(target=_scan_youtube, args=(eng(),), daemon=True).start()
+        if not WATCH.get("checking"):
+            WATCH["checking"] = True  # shown at once; the check itself takes a minute or two
+            threading.Thread(target=_scan_youtube, args=(eng(),), daemon=True).start()
         return RedirectResponse("/discover", status_code=303)
 
     @app.post("/phone/reports/{report_id}")
@@ -1014,6 +1018,7 @@ WATCH: dict = {"last": None, "error": None, "fails": {}}
 
 
 def _scan_youtube(engine: Engine) -> None:
+    WATCH["checking"] = True
     try:
         result = discovery.scan(engine)
         error = result["error"]
@@ -1027,6 +1032,8 @@ def _scan_youtube(engine: Engine) -> None:
         WATCH["error"] = error
     except Exception as e:  # noqa: BLE001 - shown on the Discover page
         WATCH["error"] = str(e)
+    finally:
+        WATCH["checking"] = False
     WATCH["last"] = time.strftime("%H:%M")
 
 
@@ -1042,7 +1049,11 @@ def _watch_youtube(engine: Engine, every: float = 30 * 60, tick: float = 60) -> 
             logging.getLogger(__name__).debug("queued downloads failed", exc_info=True)
         if time.time() - last_scan >= every:
             last_scan = time.time()
-            if engine.settings.watch_youtube and engine.settings.cookies_spec():
+            if (
+                engine.settings.watch_youtube
+                and engine.settings.cookies_spec()
+                and not WATCH.get("checking")
+            ):
                 _scan_youtube(engine)
         time.sleep(tick)
 

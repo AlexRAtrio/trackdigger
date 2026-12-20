@@ -358,16 +358,22 @@ def run(app_program: str | None = None) -> int:
                     if not quiet:
                         notify("TrackDigger", "You have the newest version.")
                     return
-                notify("TrackDigger", "Updating to the newest version…")
-                if install_update(latest):
-                    self.restart = True
-                else:
-                    notify(
-                        "TrackDigger",
-                        "The update failed (see ~/Library/Logs/TrackDigger-update.log).",
-                    )
+                # Installed only once nothing runs, with TrackDigger stopped: replacing its
+                # files under a running server broke pages ("discover.html not found").
+                self.restart = latest
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
+
+        def _install_and_restart(self, latest: str) -> None:
+            notify("TrackDigger", "Updating to the newest version (about a minute)…")
+            self.stop_server()
+            PIDS.unlink(missing_ok=True)
+            if not install_update(latest):
+                notify(
+                    "TrackDigger", "The update failed (see ~/Library/Logs/TrackDigger-update.log)."
+                )
+            os.environ["TRACKDIGGER_RESTARTED"] = "1"  # no new browser tab for a restart
+            os.execv(program, [program])  # start again (the new version, if it installed)
 
         @rumps.timer(6 * 3600)
         def auto_update(self, _) -> None:
@@ -382,11 +388,9 @@ def run(app_program: str | None = None) -> int:
                     return  # a sync or import is running: update when it has finished
             except OSError:
                 pass
-            self.restart = False
-            self.stop_server()
-            PIDS.unlink(missing_ok=True)
-            os.environ["TRACKDIGGER_RESTARTED"] = "1"  # no new browser tab for a restart
-            os.execv(program, [program])  # start the new version
+            latest, self.restart = self.restart, False
+            self.status.title = "Updating…"
+            threading.Thread(target=self._install_and_restart, args=(latest,), daemon=True).start()
 
         def quit(self, _=None) -> None:
             self.status.title = "Stopping…"

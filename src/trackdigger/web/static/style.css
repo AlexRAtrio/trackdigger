@@ -343,3 +343,6 @@ input, select, textarea, button, .btn { font-size: 1.05rem; }
 main, header { max-width: 1300px; }
 .lib { grid-template-columns: 250px 1fr; }
 .lib-table td.clip { max-width: 15rem; }
+
+/* 0.21.1: the sticky top bar is solid, so the page scrolling under it never shows through */
+header { background: linear-gradient(135deg, #1c1442, #14102e 60%, #241338); backdrop-filter: none; -webkit-backdrop-filter: none; z-index: 50; }
