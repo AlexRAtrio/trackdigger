@@ -1,0 +1,129 @@
+package app.trackdigger.player
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** One song, as TrackDigger describes it in .trackdigger-library.json. */
+@Serializable
+data class Song(
+    val id: String,
+    val path: String,
+    val title: String,
+    val artist: String? = null,
+    val album: String? = null,
+    @SerialName("album_artist") val albumArtist: String? = null,
+    val year: Int? = null,
+    val track: Int? = null,
+    val genre: String? = null,
+    val duration: Double? = null,
+    val added: String? = null,
+) {
+    val artistName: String get() = artist ?: "Unknown artist"
+    val group: String get() = albumArtist ?: artist ?: "Unknown artist"
+}
+
+@Serializable
+data class IndexPlaylist(val id: String, val title: String, val songs: List<String> = emptyList())
+
+@Serializable
+data class LibraryIndex(
+    val format: Int = 1,
+    val songs: List<Song> = emptyList(),
+    val playlists: List<IndexPlaylist> = emptyList(),
+)
+
+data class Album(val artist: String, val name: String, val year: Int?, val songs: List<Song>) {
+    val key: String get() = "$artist\u0000$name"
+}
+
+data class ArtistEntry(val name: String, val albums: List<Album>, val loose: List<Song>) {
+    val count: Int get() = albums.sumOf { it.songs.size } + loose.size
+    val allSongs: List<Song> get() = albums.flatMap { it.songs } + loose
+}
+
+/** The library in memory, with the groupings the screens need. */
+class Library(val index: LibraryIndex, private val tree: Uri) {
+    val songs: List<Song> = index.songs
+    val byId: Map<String, Song> = songs.associateBy { it.id }
+
+    val albums: List<Album> = songs.filter { it.album != null }
+        .groupBy { it.group to it.album!! }
+        .map { (k, s) ->
+            Album(k.first, k.second, s.mapNotNull { it.year }.maxOrNull(), s.sortedWith(trackOrder))
+        }
+        .sortedWith(compareBy({ it.name.lowercase() }, { it.artist.lowercase() }))
+
+    val artists: List<ArtistEntry> = songs.groupBy { it.group }
+        .map { (name, s) ->
+            val albums = this.albums.filter { it.artist == name }
+                .sortedWith(compareBy({ it.year ?: 9999 }, { it.name.lowercase() }))
+            ArtistEntry(name, albums, s.filter { it.album == null }.sortedBy { it.title.lowercase() })
+        }
+        .sortedBy { it.name.lowercase() }
+
+    val genres: List<Pair<String, List<Song>>> = songs.groupBy { it.genre ?: "Other" }
+        .toList()
+        .sortedByDescending { it.second.size }
+
+    val playlists: List<Pair<IndexPlaylist, List<Song>>> =
+        index.playlists.map { p -> p to p.songs.mapNotNull { byId[it] } }
+
+    fun artist(name: String): ArtistEntry? = artists.firstOrNull { it.name == name }
+    fun album(key: String): Album? = albums.firstOrNull { it.key == key }
+
+    fun search(query: String, limit: Int = 200): List<Song> {
+        val words = query.lowercase().split(' ').filter { it.isNotBlank() }
+        if (words.isEmpty()) return emptyList()
+        return songs.asSequence()
+            .filter { s ->
+                val hay = listOfNotNull(s.title, s.artist, s.album, s.albumArtist, s.genre)
+                    .joinToString(" ").lowercase()
+                words.all { it in hay }
+            }
+            .take(limit)
+            .toList()
+    }
+
+    /** The file of a song, inside the folder the user picked. */
+    fun uri(song: Song): Uri = songUri(tree, song.path)
+
+    companion object {
+        const val INDEX_NAME = ".trackdigger-library.json"
+        private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
+
+        val trackOrder: Comparator<Song> =
+            compareBy<Song>({ it.track ?: 9999 }, { it.title.lowercase() })
+
+        fun songUri(tree: Uri, path: String): Uri {
+            val root = DocumentsContract.getTreeDocumentId(tree)
+            return DocumentsContract.buildDocumentUriUsingTree(tree, "$root/$path")
+        }
+
+        /** Reads the index TrackDigger writes into the library folder. Null if it isn't there. */
+        fun load(context: Context, tree: Uri): Library? {
+            val uri = songUri(tree, INDEX_NAME)
+            val text = try {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+            } catch (e: Exception) {
+                null
+            } ?: return null
+            return Library(json.decodeFromString(LibraryIndex.serializer(), text), tree)
+        }
+
+        /** When the index last changed, to reload it after Syncthing brings a new one. */
+        fun indexStamp(context: Context, tree: Uri): Long {
+            val uri = songUri(tree, INDEX_NAME)
+            return try {
+                context.contentResolver.query(
+                    uri, arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null,
+                )?.use { c -> if (c.moveToFirst()) c.getLong(0) else 0L } ?: 0L
+            } catch (e: Exception) {
+                0L
+            }
+        }
+    }
+}

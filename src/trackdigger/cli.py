@@ -63,6 +63,9 @@ def cmd_sync(args, settings: Settings) -> int:
     worker.start()
     while worker.is_alive():
         worker.join(0.2)
+    from . import phoneindex
+
+    phoneindex.write(engine)
     review = engine.state.counts()["review"]
     if review:
         print(f"\n{review} song(s) need a quick review: run `trackdigger` to open the UI.")
@@ -89,6 +92,9 @@ def cmd_import(args, settings: Settings) -> int:
         return 0
     engine.job.say = print  # type: ignore[method-assign]
     engine.import_folder(folder, engine.job)
+    from . import phoneindex
+
+    phoneindex.write(engine)
     return 0
 
 
@@ -97,6 +103,9 @@ def cmd_regroup(args, settings: Settings) -> int:
     engine.job.say = print  # type: ignore[method-assign]
     moved = engine.regroup(engine.job)
     print(f"{moved} song(s) moved.")
+    from . import phoneindex
+
+    phoneindex.write(engine)
     return 0
 
 

@@ -152,7 +152,11 @@ def test_state_backups_are_consistent_rate_limited_and_pruned(engine):
     assert first and first.exists()
     import sqlite3
 
-    assert sqlite3.connect(first).execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    check = sqlite3.connect(first)
+    try:
+        assert check.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    finally:
+        check.close()  # Windows can't delete an open file
     for i in range(25):
         st.backup(f"n{i}", keep=5)
     assert len(list(folder.glob("state-*.sqlite"))) == 5

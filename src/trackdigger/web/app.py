@@ -57,6 +57,7 @@ def create_app(
         title="TrackDigger", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan
     )
     app.state.mcp_on = mcp_app is not None
+    app.state.engine = engine
     if mcp_app is not None:
         app.router.routes.extend(mcp_app.routes)  # /mcp, and /mcp/<token> for outside
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
@@ -800,6 +801,7 @@ def serve(
         save_settings(settings)
     app = create_app(settings, with_mcp=with_mcp)
     threading.Thread(target=_share_library, args=(settings,), daemon=True).start()
+    threading.Thread(target=_keep_phone_index, args=(app.state.engine,), daemon=True).start()
     url = f"http://{host}:{port}"
     print(f"TrackDigger is running at {url}  (Ctrl+C to stop)")
     if app.state.mcp_on:
@@ -808,6 +810,18 @@ def serve(
     if open_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     uvicorn.run(app, host=host, port=port, log_level="warning")
+
+
+def _keep_phone_index(engine: Engine, every: float = 15.0) -> None:
+    """Keep .trackdigger-library.json (for the Android player) in step with the library."""
+    import time
+
+    from ..phoneindex import Keeper
+
+    keeper = Keeper(engine)
+    while True:
+        keeper.check()
+        time.sleep(every)
 
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]", "testserver"}

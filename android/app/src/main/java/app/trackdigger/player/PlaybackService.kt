@@ -1,0 +1,203 @@
+package app.trackdigger.player
+
+import android.content.Context
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/**
+ * Plays the music. As a MediaSessionService it gives the lock screen, the notification,
+ * Bluetooth and headset buttons for free, and keeps playing when the app is closed.
+ */
+class PlaybackService : MediaSessionService() {
+    private var session: MediaSession? = null
+    private lateinit var player: ExoPlayer
+    private val handler = Handler(Looper.getMainLooper())
+    private val sleepRunnable = Runnable { player.pause(); setSleep(0L) }
+
+    override fun onCreate() {
+        super.onCreate()
+        player = ExoPlayer.Builder(this)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                /* handleAudioFocus = */ true,
+            )
+            .setHandleAudioBecomingNoisy(true) // pause when headphones are unplugged
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (!isPlaying) saveQueue()
+                if (!isPlaying && player.pauseAtEndOfMediaItems &&
+                    player.playbackState != Player.STATE_BUFFERING
+                ) {
+                    player.pauseAtEndOfMediaItems = false // "end of song" sleep has happened
+                    setSleep(0L)
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = saveQueue()
+        })
+        session = MediaSession.Builder(this, player).setCallback(Callback()).build()
+        restoreQueue()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    override fun onTaskRemoved(rootIntent: android.content.Intent?) {
+        saveQueue()
+        if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()
+    }
+
+    override fun onDestroy() {
+        saveQueue()
+        handler.removeCallbacks(sleepRunnable)
+        session?.run { player.release(); release() }
+        session = null
+        super.onDestroy()
+    }
+
+    private inner class Callback : MediaSession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                .add(SessionCommand(SLEEP, Bundle.EMPTY))
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(commands)
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction == SLEEP) {
+                sleep(args.getInt(MINUTES, -1))
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            return super.onCustomCommand(session, controller, customCommand, args)
+        }
+
+        // Items from the app carry the file in requestMetadata; rebuild them so they can play.
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+        ): ListenableFuture<MutableList<MediaItem>> =
+            Futures.immediateFuture(mediaItems.map { playable(it) }.toMutableList())
+    }
+
+    /** minutes > 0: pause after that long. 0: pause at the end of this song. -1: cancel. */
+    private fun sleep(minutes: Int) {
+        handler.removeCallbacks(sleepRunnable)
+        player.pauseAtEndOfMediaItems = false
+        when {
+            minutes > 0 -> {
+                handler.postDelayed(sleepRunnable, minutes * 60_000L)
+                setSleep(System.currentTimeMillis() + minutes * 60_000L)
+            }
+            minutes == 0 -> {
+                player.pauseAtEndOfMediaItems = true
+                setSleep(END_OF_SONG)
+            }
+            else -> setSleep(0L)
+        }
+    }
+
+    private fun setSleep(at: Long) = prefs(this).edit().putLong(SLEEP_AT, at).apply()
+
+    // The queue survives the app being closed or the phone restarting.
+
+    @Serializable
+    private data class Saved(
+        val id: String,
+        val uri: String,
+        val title: String? = null,
+        val artist: String? = null,
+        val album: String? = null,
+    )
+
+    @Serializable
+    private data class SavedQueue(val items: List<Saved>, val index: Int, val position: Long)
+
+    private fun saveQueue() {
+        if (!::player.isInitialized) return
+        val items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }.mapNotNull {
+            val uri = it.localConfiguration?.uri ?: it.requestMetadata.mediaUri ?: return@mapNotNull null
+            Saved(
+                it.mediaId, uri.toString(), it.mediaMetadata.title?.toString(),
+                it.mediaMetadata.artist?.toString(), it.mediaMetadata.albumTitle?.toString(),
+            )
+        }
+        val q = SavedQueue(items, player.currentMediaItemIndex, player.currentPosition)
+        prefs(this).edit().putString(QUEUE, Json.encodeToString(SavedQueue.serializer(), q)).apply()
+    }
+
+    private fun restoreQueue() {
+        val text = prefs(this).getString(QUEUE, null) ?: return
+        val q = try {
+            Json.decodeFromString(SavedQueue.serializer(), text)
+        } catch (e: Exception) {
+            return
+        }
+        if (q.items.isEmpty()) return
+        val items = q.items.map {
+            item(it.id, android.net.Uri.parse(it.uri), it.title, it.artist, it.album)
+        }
+        player.setMediaItems(items, q.index.coerceIn(0, items.size - 1), q.position)
+        player.prepare()
+    }
+
+    companion object {
+        const val SLEEP = "app.trackdigger.SLEEP"
+        const val MINUTES = "minutes"
+        const val SLEEP_AT = "sleep_at"
+        const val END_OF_SONG = -1L
+        private const val QUEUE = "queue"
+
+        fun prefs(context: Context) = context.getSharedPreferences("player", Context.MODE_PRIVATE)
+
+        fun item(id: String, uri: android.net.Uri, title: String?, artist: String?, album: String?) =
+            MediaItem.Builder()
+                .setMediaId(id)
+                .setUri(uri)
+                .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(title)
+                        .setArtist(artist)
+                        .setAlbumTitle(album)
+                        .setIsPlayable(true)
+                        .setIsBrowsable(false)
+                        .build(),
+                )
+                .build()
+
+        fun playable(item: MediaItem): MediaItem {
+            val uri = item.localConfiguration?.uri ?: item.requestMetadata.mediaUri ?: return item
+            return item.buildUpon().setUri(uri).build()
+        }
+    }
+}
