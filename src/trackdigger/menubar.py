@@ -148,6 +148,20 @@ def open_starting_page() -> None:
     subprocess.run(["open", str(page)], check=False)
 
 
+def refresh_app(exe: Path) -> bool:
+    """Bring TrackDigger.app's launcher up to date (no need to run `trackdigger launcher`).
+    True when it changed."""
+    from .cli import APP_EXEC
+
+    try:
+        if exe.parent.name != "MacOS" or exe.read_text(encoding="utf-8") == APP_EXEC:
+            return False
+        exe.write_text(APP_EXEC, encoding="utf-8")
+        return True
+    except OSError:
+        return False
+
+
 def login_item_on() -> bool:
     return AGENT.exists()
 
@@ -173,6 +187,8 @@ def run(app_program: str | None = None) -> int:
         return 1
 
     program = app_program or str(Path(sys.argv[0]).resolve())
+    if app_program and refresh_app(Path(app_program)):
+        os.execv(app_program, [app_program])  # start again through the new launcher
 
     class Menu(rumps.App):
         def __init__(self) -> None:

@@ -237,13 +237,28 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-APP_EXEC = """#!/bin/zsh
+APP_EXEC = r"""#!/bin/zsh
 # TrackDigger.app: runs TrackDigger in the menu bar (it updates itself from there).
+# macOS only lets an app put an item in the menu bar, so Python must run from inside this
+# bundle: a copy of the interpreter goes in Contents/MacOS, next to a link to its library.
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 export TRACKDIGGER_APP="$0"
-cd "$HOME"
 mkdir -p "$HOME/Library/Logs"
-exec trackdigger menubar >> "$HOME/Library/Logs/TrackDigger.log" 2>&1
+LOG="$HOME/Library/Logs/TrackDigger.log"
+MACOS="${0:A:h}"
+TOOL="$(uv tool dir 2>/dev/null || echo "$HOME/.local/share/uv/tools")/trackdigger"
+PY="${TOOL}/bin/python"
+REAL="${PY:A}"
+if [ -x "$REAL" ]; then
+  cmp -s "$REAL" "$MACOS/TrackDigger-python" || cp -f "$REAL" "$MACOS/TrackDigger-python"
+  ln -sfn "${REAL:h:h}/lib" "${MACOS:h}/lib"
+  SITE="$("$PY" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+  cd "$HOME"
+  exec "$MACOS/TrackDigger-python" -c "import site, sys; site.addsitedir('$SITE'); \
+from trackdigger.cli import main; sys.exit(main(['menubar']))" >> "$LOG" 2>&1
+fi
+cd "$HOME"
+exec trackdigger menubar >> "$LOG" 2>&1
 """
 
 INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
