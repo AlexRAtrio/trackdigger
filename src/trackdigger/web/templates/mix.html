@@ -39,6 +39,7 @@
     <button class="primary" id="split-btn">Split into songs</button>
     <span class="muted">Songs with an artist and a title are looked up and filed. The others wait in Review.</span>
     <span class="grow"></span>
+    <button type="submit" formaction="/mix/{{ t.video_id }}/redetect" formnovalidate title="Ask YouTube again for chapters, the description and comments, and replace the cut points below">Look for cut points again</button>
     <button type="submit" formaction="/mix/{{ t.video_id }}/keep" formnovalidate class="danger" title="It is not a mix: treat it as one song">Keep as one song</button>
   </p>
 </form>

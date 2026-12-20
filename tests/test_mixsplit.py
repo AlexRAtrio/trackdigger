@@ -172,3 +172,36 @@ def test_bare_no_browser_flag_means_the_ui_command(monkeypatch):
         lambda s, host, port, open_browser: seen.update(b=open_browser),
     )
     assert cli.main(["--no-browser"]) == 0 and seen == {"b": False}
+
+
+COMMENT = """Just so I don't have to look for this every time I'm back:
+0:17 BOOM BAP
+2:57 BOILED PEANUTS
+4:37 DENIAL IS A RIVER
+6:46 CATFISH
+9:37 NISSAN ALTIMA
+12:31 BULLFROG
+14:24 HIDE N SEEK
+18:00 Black Girl Memoir"""
+
+
+def test_a_comment_with_a_tracklist_is_used():
+    source, parts = mixsplit.propose({}, 1420, ["nice", "first!", COMMENT])
+    assert source == "comments" and len(parts) == 9  # an unnamed intro, then the 8 songs
+    assert parts[0]["start"] == 0 and parts[0]["title"] == ""
+    assert parts[1]["start"] == 17 and parts[1]["title"] == "BOOM BAP"
+    assert parts[-1]["end"] == 1420 and parts[-1]["title"] == "Black Girl Memoir"
+
+
+def test_looking_again_replaces_silence_cuts_with_the_comment_tracklist(mix_engine, settings):
+    e = mix_engine
+    e.state.save_mix(
+        "mixvid00001", "silence", [{"start": 0, "end": 9, "artist": None, "title": ""}]
+    )
+    e.backend.video_info = lambda vid, cookies=None: {"chapters": None, "description": ""}
+    e.backend.fetch_comments = lambda vid, cookies=None: ["0:00 A\n0:03 B\n0:06 C\n0:08 D"]
+    mix = e.redetect_mix("mixvid00001")
+    assert mix["source"] == "comments" and len(mix["parts"]) == 4
+    client = TestClient(create_app(settings, engine=e))
+    r = client.post("/mix/mixvid00001/redetect", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/mix/mixvid00001"

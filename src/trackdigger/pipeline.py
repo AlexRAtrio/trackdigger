@@ -321,23 +321,9 @@ class Engine:
         existing = self.state.get_mix(track.video_id)
         if existing and existing["status"] == "dismissed":
             return False  # you chose to keep it as one song
-        src = Path(track.source_path or "")
-        duration = track.duration or audio.duration(src)
-        source, parts = mixsplit.propose(info, duration)
-        if not parts:
-            fetch = getattr(self.backend, "fetch_comments", None)
-            if fetch:
-                try:
-                    comments = fetch(track.video_id, self.settings.cookies_spec())
-                except Exception:  # noqa: BLE001 - comments are a bonus
-                    comments = []
-                source, parts = mixsplit.propose(info, duration, comments)
-        if not parts:
-            silences = audio.detect_silence(src, noise_db=-40, min_len=1.0)
-            parts, source = mixsplit.from_silence(silences, duration), "silence"
+        source, parts, hint = self._propose_mix(track, info)
         if not parts:
             return False  # no way to tell: it stays one long song
-        hint = self._name_from_web(track, parts)
         self.state.save_mix(track.video_id, source, parts, hint)
         track.status = "mix"
         job.say(
@@ -345,6 +331,48 @@ class Engine:
             f"{source}. Check the cut points in Review."
         )
         return True
+
+    def _propose_mix(self, track: Track, info: dict) -> tuple[str, list[dict], str | None]:
+        """(source, parts, note) from chapters, description, comments, then silence."""
+        src = Path(track.source_path or "")
+        duration = track.duration or audio.duration(src)
+        source, parts = mixsplit.propose(info, duration)
+        notes = []
+        if not parts:
+            fetch = getattr(self.backend, "fetch_comments", None)
+            comments: list[str] = []
+            if fetch:
+                try:
+                    comments = fetch(track.video_id, self.settings.cookies_spec())
+                except Exception:  # noqa: BLE001 - comments are a bonus
+                    log.debug("Fetching comments failed", exc_info=True)
+                source, parts = mixsplit.propose(info, duration, comments)
+                if not parts:
+                    notes.append(
+                        f"No chapters or timestamps in the description, and {len(comments)} "
+                        "comments checked had no track list."
+                    )
+        if not parts:
+            silences = audio.detect_silence(src, noise_db=-40, min_len=1.0)
+            parts, source = mixsplit.from_silence(silences, duration), "silence"
+        if not parts:
+            return source, [], None
+        hint = self._name_from_web(track, parts)
+        return source, parts, " ".join([*notes, hint] if hint else notes) or None
+
+    def redetect_mix(self, video_id: str) -> dict:
+        """Look for cut points again, asking YouTube for the chapters, description and
+        comments afresh (a mix found before comments could be read, for instance)."""
+        track = self.state.get(video_id)
+        info: dict = {}
+        fetch = getattr(self.backend, "video_info", None)
+        if fetch:
+            info = fetch(video_id, self.settings.cookies_spec())
+        source, parts, hint = self._propose_mix(track, info)
+        if not parts:
+            raise ValueError("Still no cut points found")
+        self.state.save_mix(video_id, source, parts, hint)
+        return self.state.get_mix(video_id)
 
     def _name_from_web(self, track: Track, parts: list[dict]) -> str | None:
         """Parts with no names: look for the mix's track list on the web (Tavily + Haiku).

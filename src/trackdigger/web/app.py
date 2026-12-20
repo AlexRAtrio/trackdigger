@@ -190,6 +190,17 @@ def create_app(
         unnamed = sum(1 for t in made if t.status == "review")
         return RedirectResponse("/review" if unnamed else "/library", status_code=303)
 
+    @app.post("/mix/{video_id}/redetect")
+    def mix_redetect(video_id: str):
+        e = eng()
+        if e.job.running:
+            raise HTTPException(409, "Wait for the current run to finish")
+        try:
+            e.redetect_mix(video_id)
+        except Exception as err:  # noqa: BLE001
+            return RedirectResponse(f"/mix/{video_id}?error={quote(str(err))}", status_code=303)
+        return RedirectResponse(f"/mix/{video_id}", status_code=303)
+
     @app.post("/mix/{video_id}/keep")
     def mix_keep(video_id: str):
         e = eng()

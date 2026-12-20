@@ -169,13 +169,27 @@ def download_audio(
     return Download(path=path, info={k: info.get(k) for k in keep})
 
 
+def video_info(video_id: str, cookies: str | None = None) -> dict:
+    """A video's chapters and description, without downloading it."""
+    opts = {**_base_opts(cookies), "skip_download": True}
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
+    except yt_dlp.utils.DownloadError as e:
+        raise DownloadError(_friendly(str(e))) from e
+    return {k: info.get(k) for k in ("chapters", "description", "duration")}
+
+
 def fetch_comments(video_id: str, cookies: str | None = None, limit: int = 60) -> list[str]:
     """The top comments of a video (people often post the track list there)."""
     opts = {
         **_base_opts(cookies),
         "skip_download": True,
         "getcomments": True,
-        "extractor_args": {"youtube": {"max_comments": [str(limit), "0", "0", "0"]}},
+        # max-comments, max-parents, max-replies, max-replies-per-thread: top-level comments only
+        "extractor_args": {
+            "youtube": {"max_comments": [str(limit), "all", "0", "0"], "comment_sort": ["top"]}
+        },
     }
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
