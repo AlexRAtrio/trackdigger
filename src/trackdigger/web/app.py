@@ -844,25 +844,32 @@ def mcp_public_url(settings: Settings, port: int = 8765) -> str:
 
 def _mcp_app(engine: Engine, token: str = ""):
     """The MCP tools as an HTTP app sharing the web UI's engine, so Claude and the UI see
-    the same jobs: at /mcp for this computer and at /mcp/<token> for a tunnel. None when the
-    mcp package is missing."""
-    try:
-        from mcp.server.transport_security import TransportSecuritySettings
-        from starlette.routing import Route
+    the same jobs: at /mcp for this computer and at /mcp/<token> for a tunnel. None (with a
+    printed reason) when the mcp package can't be loaded."""
+    from starlette.routing import Route
 
+    try:
         from ..mcp_server import build_server
 
-        # Host checks are done by only_the_secret_mcp_link_from_outside, which also lets the
-        # tunnel's own host name through to the secret path.
         server = build_server(engine)
-        off = TransportSecuritySettings(enable_dns_rebinding_protection=False)
-        try:  # mcp 2.x
-            app = server.streamable_http_app(transport_security=off)
-        except TypeError:  # mcp 1.x keeps it in settings
-            server.settings.transport_security = off
-            app = server.streamable_http_app()
-    except ImportError:
+    except Exception as e:  # noqa: BLE001 - the UI must still start
+        print(f"Claude tools are off: {type(e).__name__}: {e}")
         return None
+    # Host checks are done by only_the_secret_mcp_link_from_outside, which also lets the
+    # tunnel's own host name through to the secret path. Older mcp versions have no checks.
+    try:
+        from mcp.server.transport_security import TransportSecuritySettings
+
+        off = TransportSecuritySettings(enable_dns_rebinding_protection=False)
+    except ImportError:
+        off = None
+    try:  # mcp 2.x
+        app = server.streamable_http_app(transport_security=off)
+    except TypeError:  # mcp 1.x keeps it in settings
+        if off is not None and hasattr(server.settings, "transport_security"):
+            server.settings.transport_security = off
+        app = server.streamable_http_app()
+    mcp_route = next(r for r in app.routes if getattr(r, "path", "") == "/mcp")
     if token:
-        app.router.routes.append(Route(f"/mcp/{token}", endpoint=app.routes[0].endpoint))
+        app.router.routes.append(Route(f"/mcp/{token}", endpoint=mcp_route.endpoint))
     return app
