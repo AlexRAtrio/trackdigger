@@ -17,24 +17,31 @@ android {
         versionName = "0.3.1"
     }
 
+    // Releases are signed with a fixed key so a new APK installs over the old one. The key
+    // lives in GitHub secrets (see docs/android-signing.md): CI writes it to a file and sets
+    // TRACKDIGGER_KEYSTORE / TRACKDIGGER_KEYSTORE_PASSWORD. Without them (local builds) the
+    // APK is signed with the normal Android debug key.
+    val keystorePath = System.getenv("TRACKDIGGER_KEYSTORE")
+    val keystorePassword = System.getenv("TRACKDIGGER_KEYSTORE_PASSWORD")
+    val hasSigningKey = !keystorePath.isNullOrBlank() && !keystorePassword.isNullOrBlank()
     signingConfigs {
-        // A fixed key so a new APK installs over the old one. Kept in the (private) repo for
-        // now; move it to a CI secret before the repo goes public.
-        create("sideload") {
-            storeFile = file("../keystore/trackdigger-sideload.jks")
-            storePassword = "trackdigger"
-            keyAlias = "trackdigger"
-            keyPassword = "trackdigger"
+        if (hasSigningKey) {
+            create("sideload") {
+                storeFile = file(keystorePath!!)
+                storePassword = keystorePassword
+                keyAlias = "trackdigger"
+                keyPassword = keystorePassword
+            }
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("sideload")
+            if (hasSigningKey) signingConfig = signingConfigs.getByName("sideload")
         }
         debug {
-            signingConfig = signingConfigs.getByName("sideload")
+            if (hasSigningKey) signingConfig = signingConfigs.getByName("sideload")
         }
     }
 
