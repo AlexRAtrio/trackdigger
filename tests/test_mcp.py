@@ -215,3 +215,23 @@ def test_phone_reports_arrive_through_the_tunnel_and_show_up(settings, engine):
         rid = found[0]["id"]
         assert c.post(f"/phone/reports/{rid}", data={"status": "done"}).status_code == 200
         assert LibraryTools(engine).phone_reports() == []
+
+
+def test_send_to_review_from_the_phone(tools, settings, engine):
+    from fastapi.testclient import TestClient
+
+    from trackdigger.web.app import create_app
+
+    settings.mcp_token = "s3cret"
+    app = create_app(settings, engine=engine, with_mcp=True)
+    funnel = {"Host": "alex-mac.tail1234.ts.net", "X-Forwarded-For": "34.1.2.3"}
+    song = engine.state.tracks(status="written")[0]
+    with TestClient(app, base_url="http://127.0.0.1:8765") as c:
+        r = c.post(
+            "/mcp/s3cret/report", json={"kind": "review", "song": song.video_id}, headers=funnel
+        )
+        assert r.json() == {"ok": True, "found": True}
+        assert engine.state.get(song.video_id).status == "review"
+        gone = c.post("/mcp/s3cret/report", json={"kind": "review", "song": "x"}, headers=funnel)
+        assert gone.json()["found"] is False
+        assert LibraryTools(engine).phone_reports() == []  # not stored as a problem report

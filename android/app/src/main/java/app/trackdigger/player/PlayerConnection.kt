@@ -132,4 +132,18 @@ class PlayerConnection(private val context: Context) {
         val args = Bundle().apply { putInt(PlaybackService.MINUTES, minutes) }
         c.sendCustomCommand(SessionCommand(PlaybackService.SLEEP, Bundle.EMPTY), args)
     }
+
+    /** Equaliser: levels in millibels, one per band, plus on/off. */
+    fun setEqualizer(enabled: Boolean, levels: IntArray) {
+        val c = controller ?: return
+        val args = Bundle().apply {
+            putBoolean(PlaybackService.EQ_ON, enabled)
+            putIntArray(PlaybackService.EQ_LEVELS, levels)
+        }
+        c.sendCustomCommand(SessionCommand(PlaybackService.EQ, Bundle.EMPTY), args)
+        val p = PlaybackService.prefs(context).edit()
+        p.putBoolean(PlaybackService.EQ_ON, enabled)
+        p.putString(PlaybackService.EQ_LEVELS, levels.joinToString(","))
+        p.apply()
+    }
 }

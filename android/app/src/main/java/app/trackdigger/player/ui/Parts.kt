@@ -102,6 +102,9 @@ class SongActions(
     val playNext: (Song) -> Unit,
     val addToQueue: (Song) -> Unit,
     val addToPlaylist: (Song) -> Unit,
+    val isFavourite: (Song) -> Boolean,
+    val toggleFavourite: (Song) -> Unit,
+    val sendToReview: (Song) -> Unit,
     val openAlbum: (Song) -> Unit,
     val openArtist: (Song) -> Unit,
 )
@@ -148,11 +151,16 @@ fun SongRow(
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("Play next") }, onClick = { menu = false; actions.playNext(song) })
             DropdownMenuItem(text = { Text("Add to queue") }, onClick = { menu = false; actions.addToQueue(song) })
+            DropdownMenuItem(
+                text = { Text(if (actions.isFavourite(song)) "Remove from favourites" else "Add to favourites") },
+                onClick = { menu = false; actions.toggleFavourite(song) },
+            )
             DropdownMenuItem(text = { Text("Add to playlist…") }, onClick = { menu = false; actions.addToPlaylist(song) })
             if (song.album != null) {
                 DropdownMenuItem(text = { Text("Go to album") }, onClick = { menu = false; actions.openAlbum(song) })
             }
             DropdownMenuItem(text = { Text("Go to artist") }, onClick = { menu = false; actions.openArtist(song) })
+            DropdownMenuItem(text = { Text("Send to Review (on computer)") }, onClick = { menu = false; actions.sendToReview(song) })
         }
     }
 }

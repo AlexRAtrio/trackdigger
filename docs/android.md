@@ -38,7 +38,13 @@ Artist pictures: while it runs, TrackDigger looks each artist up on Deezer (only
 matches) and saves the picture in `.artists/` in the library, so Syncthing brings it along. The
 Phone page shows how many artists have one.
 
-Next: equaliser, favourites and "send to Review".
+- **Equaliser** (Now playing → Equaliser): the phone's own equaliser with a slider per band and
+  presets (Bass boost, Vocal, Rock...). Hidden on phones without one.
+- **Favourites:** the heart on the Now playing screen, or long-press a song → "Add to
+  favourites". They collect in a Favourites playlist at the top of Playlists.
+- **Send to Review:** long-press a song (or the button on Now playing). The song goes back to
+  the Review list in TrackDigger on the computer, the same way as problem reports (it waits on
+  the phone until TrackDigger can be reached).
 
 ## Building
 

@@ -21,6 +21,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -87,7 +90,12 @@ fun MiniPlayer(p: PlayerConnection, onOpen: () -> Unit) {
 }
 
 @Composable
-fun NowPlaying(p: PlayerConnection, onArtist: (String) -> Unit) {
+fun NowPlaying(
+    p: PlayerConnection,
+    store: app.trackdigger.player.PlaylistStore,
+    onReview: (String, String) -> Unit,
+    onArtist: (String) -> Unit,
+) {
     val item = p.current
     val listState = rememberLazyListState()
     LaunchedEffect(Unit) { if (p.queueIndex > 0) listState.scrollToItem(p.queueIndex + 1) }
@@ -111,7 +119,38 @@ fun NowPlaying(p: PlayerConnection, onArtist: (String) -> Unit) {
                 )
                 Seek(p)
                 Controls(p)
+                if (item != null) {
+                    val fav = store.isFavourite(item.mediaId)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier.clip(CircleShape).clickable { store.toggleFavourite(item.mediaId) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favourite",
+                                tint = if (fav) TD.pink else TD.muted,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (fav) "Favourite" else "Add to favourites", style = MaterialTheme.typography.bodyMedium, color = if (fav) TD.text else TD.muted)
+                        }
+                        Row(
+                            Modifier.clip(CircleShape).clickable {
+                                onReview(
+                                    item.mediaId,
+                                    listOfNotNull(item.mediaMetadata.artist, item.mediaMetadata.title).joinToString(" – "),
+                                )
+                            }.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.RateReview, "Send to Review", tint = TD.muted)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Send to Review", style = MaterialTheme.typography.bodyMedium, color = TD.muted)
+                        }
+                    }
+                }
                 SleepTimer(p)
+                EqualiserButton(p)
             }
         }
         item { SectionTitle("Queue · ${p.queue.size} songs") }

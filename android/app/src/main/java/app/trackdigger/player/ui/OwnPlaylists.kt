@@ -51,8 +51,10 @@ fun OwnPlaylistScreen(nav: Nav, id: String, onDeleted: () -> Unit) {
             Column(Modifier.padding(horizontal = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(p.name, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { renaming = true }) { Icon(Icons.Rounded.Edit, "Rename", tint = TD.muted) }
-                    IconButton(onClick = { deleting = true }) { Icon(Icons.Rounded.Close, "Delete playlist", tint = TD.muted) }
+                    if (id != app.trackdigger.player.FAVOURITES) {
+                        IconButton(onClick = { renaming = true }) { Icon(Icons.Rounded.Edit, "Rename", tint = TD.muted) }
+                        IconButton(onClick = { deleting = true }) { Icon(Icons.Rounded.Close, "Delete playlist", tint = TD.muted) }
+                    }
                 }
                 Text("${p.entries.size} steps · ${songs.size} songs", style = MaterialTheme.typography.bodySmall)
                 PlayShuffle({ nav.play(songs, 0, false) }, { nav.play(songs, 0, true) })

@@ -650,11 +650,19 @@ def create_app(
 
         @app.post(f"/mcp/{token}/report")
         async def phone_report(request: Request):
-            """The Android app's "Report a problem": stored here for you (and Claude) to see."""
+            """The Android app's "Report a problem" (stored here for you and Claude to see) and
+            "Send to Review"."""
             try:
                 body = await request.json()
             except ValueError:
                 raise HTTPException(400, "Expected JSON") from None
+            if body.get("kind") == "review":
+                # "Send to Review" from the phone: the same as the button on the Library page.
+                try:
+                    eng().send_to_review(str(body.get("song") or ""))
+                except KeyError:
+                    return {"ok": True, "found": False}  # forgotten since; don't retry forever
+                return {"ok": True, "found": True}
             text = str(body.get("text") or "").strip()[:4000]
             if not text:
                 raise HTTPException(400, "Empty report")

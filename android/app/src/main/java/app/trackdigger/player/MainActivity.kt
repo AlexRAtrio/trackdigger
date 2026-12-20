@@ -202,6 +202,14 @@ private fun Main(library: Library, player: PlayerConnection, onFolder: () -> Uni
         while (true) { waiting = reports.flush(library.index.reportUrl); delay(5 * 60_000) }
     }
 
+    fun sendToReview(id: String, label: String) {
+        reports.add(Report(kind = "review", song = id, text = "Send to Review: $label"))
+        waiting = reports.pending().size
+        android.widget.Toast.makeText(context, "Sent to Review: $label", android.widget.Toast.LENGTH_SHORT).show()
+        scope.launch { waiting = reports.flush(library.index.reportUrl) }
+    }
+    val review = ::sendToReview
+
     val nav = Nav(
         library = library,
         play = { songs, start, shuffled -> player.play(library, songs, start, shuffled) },
@@ -209,6 +217,9 @@ private fun Main(library: Library, player: PlayerConnection, onFolder: () -> Uni
             playNext = { player.playNext(library, listOf(it)) },
             addToQueue = { player.addToQueue(library, listOf(it)) },
             addToPlaylist = { adding = listOf(PlaylistEntry("song", it.id)) },
+            isFavourite = { store.isFavourite(it.id) },
+            toggleFavourite = { store.toggleFavourite(it.id) },
+            sendToReview = { review(it.id, "${it.artistName} – ${it.title}") },
             openAlbum = { s -> stack.add(Route.Album(s.group + "\u0000" + s.album)) },
             openArtist = { s -> stack.add(Route.Artist(s.group)) },
         ),
@@ -260,7 +271,7 @@ private fun Main(library: Library, player: PlayerConnection, onFolder: () -> Uni
                 is Route.Genre -> GenreScreen(nav, r.name)
                 is Route.Playlist -> PlaylistScreen(nav, r.id)
                 is Route.Own -> OwnPlaylistScreen(nav, r.id) { stack.removeAt(stack.lastIndex) }
-                Route.Playing -> NowPlaying(player) { stack.add(Route.Artist(it)) }
+                Route.Playing -> NowPlaying(player, store, onReview = review) { stack.add(Route.Artist(it)) }
             }
         }
         if (stack.lastOrNull() != Route.Playing) {

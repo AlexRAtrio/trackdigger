@@ -16,6 +16,9 @@ data class Report(
     val text: String,
     val at: String = OffsetDateTime.now().toString(),
     val context: Map<String, String> = emptyMap(),
+    /** "report" (a problem) or "review" (send this song back to Review on the computer). */
+    val kind: String = "report",
+    val song: String? = null,
 )
 
 @Serializable
@@ -28,7 +31,7 @@ private data class Pending(val reports: List<Report> = emptyList())
  */
 class Reports(private val context: Context) {
     private val prefs = context.getSharedPreferences("reports", Context.MODE_PRIVATE)
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun pending(): List<Report> = try {
         json.decodeFromString(Pending.serializer(), prefs.getString("pending", null) ?: "{}").reports

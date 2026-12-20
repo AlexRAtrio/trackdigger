@@ -27,6 +27,8 @@ data class OwnPlaylist(
 private data class Saved(val playlists: List<OwnPlaylist> = emptyList())
 
 /** Your own playlists, kept in the app's storage on the phone. */
+const val FAVOURITES = "favourites"
+
 class PlaylistStore(context: Context) {
     private val file = File(context.filesDir, "playlists.json")
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
@@ -44,6 +46,21 @@ class PlaylistStore(context: Context) {
         val tmp = File(file.parentFile, "playlists.json.tmp")
         tmp.writeText(json.encodeToString(Saved.serializer(), Saved(list)))
         tmp.renameTo(file)
+    }
+
+    fun isFavourite(songId: String): Boolean =
+        get(FAVOURITES)?.entries?.any { it.kind == "song" && it.ref == songId } == true
+
+    /** The heart: adds the song to the Favourites playlist (made on first use), or removes it. */
+    fun toggleFavourite(songId: String) {
+        if (get(FAVOURITES) == null) save(listOf(OwnPlaylist(FAVOURITES, "Favourites")) + all)
+        update(FAVOURITES) { p ->
+            val has = p.entries.any { it.kind == "song" && it.ref == songId }
+            p.copy(
+                entries = if (has) p.entries.filterNot { it.kind == "song" && it.ref == songId }
+                else p.entries + PlaylistEntry("song", songId),
+            )
+        }
     }
 
     fun get(id: String): OwnPlaylist? = all.firstOrNull { it.id == id }

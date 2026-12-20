@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.media.audiofx.Equalizer
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -31,6 +32,7 @@ class PlaybackService : MediaSessionService() {
     private val handler = Handler(Looper.getMainLooper())
     private val sleepRunnable = Runnable { player.pause(); setSleep(0L) }
     private val background = MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor())
+    private var equalizer: Equalizer? = null
     private var library: Library? = null
     private var libraryStamp = -1L
 
@@ -77,7 +79,10 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = saveQueue()
+
+            override fun onAudioSessionIdChanged(audioSessionId: Int) = setUpEqualizer(audioSessionId)
         })
+        setUpEqualizer(player.audioSessionId)
         session = MediaSession.Builder(this, player).setCallback(Callback()).build()
         restoreQueue()
     }
@@ -92,6 +97,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         saveQueue()
         handler.removeCallbacks(sleepRunnable)
+        equalizer?.release()
         session?.run { player.release(); release() }
         background.shutdown()
         session = null
@@ -105,6 +111,7 @@ class PlaybackService : MediaSessionService() {
         ): MediaSession.ConnectionResult {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                 .add(SessionCommand(SLEEP, Bundle.EMPTY))
+                .add(SessionCommand(EQ, Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands)
@@ -121,6 +128,14 @@ class PlaybackService : MediaSessionService() {
                 sleep(args.getInt(MINUTES, -1))
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
+            if (customCommand.customAction == EQ) {
+                prefs(this@PlaybackService).edit()
+                    .putBoolean(EQ_ON, args.getBoolean(EQ_ON))
+                    .putString(EQ_LEVELS, (args.getIntArray(EQ_LEVELS) ?: IntArray(0)).joinToString(","))
+                    .apply()
+                applyEqualizer()
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
             return super.onCustomCommand(session, controller, customCommand, args)
         }
 
@@ -134,6 +149,45 @@ class PlaybackService : MediaSessionService() {
             val query = mediaItems.firstNotNullOfOrNull { it.requestMetadata.searchQuery }
                 ?: return Futures.immediateFuture(mediaItems.map { playable(it) }.toMutableList())
             return background.submit<MutableList<MediaItem>> { searchItems(query).toMutableList() }
+        }
+    }
+
+    /**
+     * The system equaliser on the player's audio. The band layout is written to the prefs so the
+     * app can draw the sliders; the app sends the levels back with the EQ command.
+     */
+    private fun setUpEqualizer(sessionId: Int) {
+        equalizer?.release()
+        equalizer = null
+        if (sessionId == 0) return
+        try {
+            val eq = Equalizer(0, sessionId)
+            equalizer = eq
+            val range = eq.bandLevelRange
+            prefs(this).edit()
+                .putString(EQ_FREQS, (0 until eq.numberOfBands).joinToString(",") { eq.getCenterFreq(it.toShort()).toString() })
+                .putInt(EQ_MIN, range[0].toInt())
+                .putInt(EQ_MAX, range[1].toInt())
+                .apply()
+            applyEqualizer()
+        } catch (e: Exception) {
+            equalizer = null // this phone has no equaliser; the app hides the button
+            prefs(this).edit().remove(EQ_FREQS).apply()
+        }
+    }
+
+    private fun applyEqualizer() {
+        val eq = equalizer ?: return
+        val p = prefs(this)
+        val levels = p.getString(EQ_LEVELS, "")!!.split(",").mapNotNull { it.toIntOrNull() }
+        try {
+            for (band in 0 until eq.numberOfBands) {
+                val mb = (levels.getOrNull(band) ?: 0).coerceIn(eq.bandLevelRange[0].toInt(), eq.bandLevelRange[1].toInt())
+                eq.setBandLevel(band.toShort(), mb.toShort())
+            }
+            eq.enabled = p.getBoolean(EQ_ON, false)
+        } catch (e: Exception) {
+            // ignore: the effect can disappear when the audio session changes
         }
     }
 
@@ -199,6 +253,12 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        const val EQ = "app.trackdigger.EQ"
+        const val EQ_ON = "eq_on"
+        const val EQ_LEVELS = "eq_levels"
+        const val EQ_FREQS = "eq_freqs"
+        const val EQ_MIN = "eq_min"
+        const val EQ_MAX = "eq_max"
         const val SLEEP = "app.trackdigger.SLEEP"
         const val MINUTES = "minutes"
         const val SLEEP_AT = "sleep_at"
