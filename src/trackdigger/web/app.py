@@ -675,7 +675,11 @@ def create_app(
 
     @app.get("/discover/pending.json")
     def discover_pending():
-        return {"questions": discovery.pending(eng()), "error": WATCH.get("error")}
+        return {
+            "questions": discovery.pending(eng()),
+            "error": WATCH.get("error"),
+            "busy": bool(eng().job.running),  # the app waits with updates while a job runs
+        }
 
     @app.post("/discover/answer")
     def discover_answer(

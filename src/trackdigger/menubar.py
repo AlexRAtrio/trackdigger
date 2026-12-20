@@ -151,10 +151,15 @@ def open_starting_page() -> None:
 def refresh_app(exe: Path) -> bool:
     """Bring TrackDigger.app's launcher up to date (no need to run `trackdigger launcher`).
     True when it changed."""
-    from .cli import APP_EXEC
+    from .cli import APP_EXEC, INFO_PLIST
 
     try:
-        if exe.parent.name != "MacOS" or exe.read_text(encoding="utf-8") == APP_EXEC:
+        if exe.parent.name != "MacOS":
+            return False
+        plist = exe.parent.parent / "Info.plist"
+        if plist.read_text(encoding="utf-8") != INFO_PLIST:
+            plist.write_text(INFO_PLIST, encoding="utf-8")
+        if exe.read_text(encoding="utf-8") == APP_EXEC:
             return False
         exe.write_text(APP_EXEC, encoding="utf-8")
         return True
@@ -216,9 +221,38 @@ def run(app_program: str | None = None) -> int:
                 rumps.MenuItem("Quit TrackDigger", callback=self.quit),
             ]
             self.opened = True  # the "starting" page below takes you to TrackDigger itself
-            open_starting_page()
+            if not os.environ.pop("TRACKDIGGER_RESTARTED", None):
+                open_starting_page()
+            self.dock()
             self.start_server()
             self.update_now(quiet=True)  # look for a newer version right away, in the background
+
+        def dock(self) -> None:
+            """Show TrackDigger in the Dock as well: a full menu bar can hide the TD item.
+            Clicking the Dock icon opens TrackDigger; Quit there stops everything."""
+            try:
+                import objc
+                from AppKit import NSApplication
+                from rumps.rumps import NSApp as Delegate
+
+                NSApplication.sharedApplication().setActivationPolicy_(0)  # a regular app
+                menu = self
+
+                def applicationShouldHandleReopen_hasVisibleWindows_(self, app, flag):
+                    menu.open_ui()
+                    return False
+
+                objc.classAddMethods(
+                    Delegate,
+                    [
+                        objc.selector(
+                            applicationShouldHandleReopen_hasVisibleWindows_, signature=b"Z@:@Z"
+                        )
+                    ],
+                )
+                rumps.events.before_quit.register(self.stop_server)
+            except Exception:  # noqa: BLE001 - the Dock icon is an extra
+                traceback.print_exc()
 
         # the server -------------------------------------------------------------------
         def start_server(self) -> None:
@@ -283,11 +317,18 @@ def run(app_program: str | None = None) -> int:
 
         @rumps.timer(2)
         def restart_if_updated(self, _) -> None:
-            if self.restart:
-                self.restart = False
-                self.stop_server()
-                PIDS.unlink(missing_ok=True)
-                os.execv(program, [program])  # start the new version
+            if not self.restart:
+                return
+            try:
+                if _get("/discover/pending.json").get("busy"):
+                    return  # a sync or import is running: update when it has finished
+            except OSError:
+                pass
+            self.restart = False
+            self.stop_server()
+            PIDS.unlink(missing_ok=True)
+            os.environ["TRACKDIGGER_RESTARTED"] = "1"  # no new browser tab for a restart
+            os.execv(program, [program])  # start the new version
 
         def quit(self, _=None) -> None:
             self.status.title = "Stopping…"
@@ -304,6 +345,7 @@ def run(app_program: str | None = None) -> int:
                 item = self._nsapp.nsstatusitem
                 item.setVisible_(True)  # macOS remembers an item you dragged out of the bar
                 window = item.button().window()
+                print(f"python: {sys.executable}", flush=True)
                 print(
                     f"menu-bar item: visible={item.isVisible()} window_visible={window.isVisible()} "
                     f"frame={window.frame()}",

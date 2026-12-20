@@ -86,7 +86,7 @@ def test_launcher_app_is_made_executable(tmp_path):
     exe = app / "MacOS" / "TrackDigger"
     assert os.access(exe, os.X_OK) and "exec trackdigger menubar" in exe.read_text()
     plist = (app / "Info.plist").read_text()
-    assert "CFBundleExecutable" in plist and "<key>LSUIElement</key><true/>" in plist
+    assert "CFBundleExecutable" in plist and "<key>LSUIElement</key><false/>" in plist
 
 
 def test_discovery_asks_first_and_only_downloads_after_yes(settings, engine):

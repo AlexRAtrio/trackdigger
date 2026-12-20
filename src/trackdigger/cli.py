@@ -273,7 +273,7 @@ INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <key>CFBundleIconFile</key><string>TrackDigger</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
-<key>LSUIElement</key><true/>
+<key>LSUIElement</key><false/>
 </dict></plist>
 """
 
