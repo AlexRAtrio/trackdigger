@@ -1,3 +1,3 @@
 """TrackDigger: a platform-agnostic offline music library builder."""
 
-__version__ = "0.21.3"
+__version__ = "0.21.4"

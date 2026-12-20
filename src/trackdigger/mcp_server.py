@@ -23,7 +23,7 @@ from functools import wraps
 from pathlib import Path
 from typing import Any
 
-from . import __version__
+from . import __version__, mixsplit
 from .db import Track, now
 from .metadata.recs import GENRES
 from .pipeline import Engine, Job, _prune_empty
@@ -583,6 +583,23 @@ class LibraryTools:
         made = self.e.split_mix(mix_id, parts)
         return {"songs": [self._song(t) for t in made]}
 
+    def propose_mix_cuts(self, mix_id: str, parts: list[dict], note: str = "") -> dict:
+        """Replace the PROPOSED cut points of a mix waiting in "Mixes to split" (for instance with
+        a track list found in a comment or on the web). Nothing is cut: the user reviews the
+        proposal in the app as usual. `parts`: [{"start","end","artist","title"}] in seconds;
+        `note`: where the list came from, shown on the mix page."""
+        mix = self.state.get_mix(mix_id)
+        if not mix:
+            raise ToolError(f"No mix {mix_id!r}")
+        if mix["status"] != "review":
+            raise ToolError("That mix was already split or kept whole")
+        track = self.state.get(mix_id)
+        cleaned = mixsplit.clean_parts(parts, track.duration)
+        if not cleaned:
+            raise ToolError("No valid parts: each needs a start and an end in seconds")
+        self.state.save_mix(mix_id, "Claude", cleaned, note.strip() or None)
+        return {"id": mix_id, "parts": len(cleaned), "note": note.strip() or None}
+
     def keep_mix_whole(self, mix_id: str) -> dict:
         """File a long video waiting in "Mixes to split" as one song, without cutting it."""
         if not self.state.get_mix(mix_id):
@@ -597,7 +614,7 @@ READ_TOOLS = (
 PLAN_TOOLS = ("plan_edit_songs", "plan_merge_artists", "plan_delete_songs")
 CHANGE_TOOLS = (
     "apply_plan", "undo", "add_playlist", "start_sync", "control_job", "approve_song",
-    "skip_song", "split_mix", "keep_mix_whole",
+    "skip_song", "split_mix", "keep_mix_whole", "propose_mix_cuts",
 )  # fmt: skip
 
 

@@ -70,7 +70,7 @@ returns the before and after of every song and a `plan_id`.
 
 Changing (left out with `--read-only`): `apply_plan` (needs `confirm=true`; takes a database
 backup first and writes an undo file), `undo`, `add_playlist`, `start_sync`, `control_job`,
-`approve_song`, `skip_song`, `split_mix`, `keep_mix_whole`.
+`approve_song`, `skip_song`, `split_mix`, `keep_mix_whole`, `propose_mix_cuts` (replaces a mix's proposed cut points, for instance with a track list found on the web; nothing is cut until you approve it in Review).
 
 ## Safety
 

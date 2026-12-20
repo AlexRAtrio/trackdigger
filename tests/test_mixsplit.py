@@ -214,3 +214,22 @@ def test_a_forgotten_mix_video_does_not_break_review(mix_engine, settings):
     assert e.state.mixes(status="review") == []
     client = TestClient(create_app(settings, engine=e))
     assert client.get("/review").status_code == 200
+
+
+def test_claude_can_replace_a_mix_proposal_without_cutting(mix_engine):
+    from trackdigger.mcp_server import LibraryTools
+
+    tools = LibraryTools(mix_engine)
+    got = tools.propose_mix_cuts(
+        "mixvid00001",
+        [
+            {"start": 0, "end": 4, "artist": "A", "title": "One"},
+            {"start": 4, "end": 9, "title": "Two"},
+        ],
+        note="From a comment",
+    )
+    assert got["parts"] == 2
+    mix = mix_engine.state.get_mix("mixvid00001")
+    assert mix["source"] == "Claude" and mix["status"] == "review"
+    assert mix["hint"] == "From a comment"
+    assert mix_engine.state.get("mixvid00001").status == "mix"
