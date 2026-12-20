@@ -11,7 +11,7 @@
 <body>
 <header>
   <img src="/static/mark-large.png" alt="TrackDigger">
-  <div class="brand"><span class="b1">TRACK</span> <span class="b2">DIGGER</span></div>
+  <div class="brand"><span class="b1">TRACK</span> <span class="b2">DIGGER</span><small class="version" title="Installed version">v{{ version }}</small></div>
   <nav>
     {% set here = request.url.path %}
     <a href="/" class="{{ 'active' if here == '/' }}">Playlists</a>
@@ -30,6 +30,23 @@
 {% block content %}{% endblock %}
 </main>
 <footer>TrackDigger {{ version }} · metadata from MusicBrainz, Cover Art Archive, Deezer and iTunes · non-music segments from SponsorBlock · only copy what you have the right to</footer>
-<script>(function beat(){fetch("/alive").catch(function(){});setTimeout(beat,5000)})()</script>
+<div id="restarting" hidden>TrackDigger is restarting (an update, perhaps). This page reloads by itself when it is back.</div>
+<script>
+(function () {
+  // Every open page checks in. When TrackDigger comes back on a new version (after an
+  // update), the page reloads itself, so an old page is never left showing.
+  var mine = "{{ version }}", down = false, note = document.getElementById("restarting");
+  function beat() {
+    fetch("/alive", {cache: "no-store"}).then(function (r) { return r.json(); }).then(function (j) {
+      if (j.version && j.version !== mine) { window.location.replace(window.location.href); return; }
+      if (down) { window.location.replace(window.location.href); return; }
+      setTimeout(beat, 5000);
+    }).catch(function () {
+      down = true; note.hidden = false; setTimeout(beat, 1500);
+    });
+  }
+  setTimeout(beat, 5000);
+})();
+</script>
 </body>
 </html>

@@ -202,3 +202,11 @@ def test_recommendations_are_hidden_until_switched_on(settings, engine):
     assert r.status_code == 303 and r.headers["location"] == "/"
     settings.show_recommendations = True
     assert 'href="/recommendations"' in client.get("/library").text
+
+
+def test_open_pages_reload_on_a_new_version_and_show_it(client):
+    from trackdigger import __version__
+
+    assert client.get("/alive").json()["version"] == __version__
+    page = client.get("/library").text
+    assert f"v{__version__}" in page and "j.version !== mine" in page

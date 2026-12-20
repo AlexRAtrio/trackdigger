@@ -257,6 +257,7 @@ def run(app_program: str | None = None) -> int:
             self.shown: tuple | None = None
             self.told = 0.0
             self.restart = False
+            self.updating = False
             self.title = None
             self.status = rumps.MenuItem("Starting…")
             self.questions = rumps.MenuItem("Nothing to decide", callback=self.open_discover)
@@ -333,8 +334,13 @@ def run(app_program: str | None = None) -> int:
             except OSError:
                 pass
             log = open(LOG, "ab")  # noqa: SIM115 - lives as long as the server
+            print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} starting the server", flush=True)
             self.proc = subprocess.Popen(
-                server_command(), stdout=log, stderr=log, stdin=subprocess.DEVNULL
+                server_command(),
+                stdout=log,
+                stderr=log,
+                stdin=subprocess.DEVNULL,
+                env={**os.environ, "PYTHONUNBUFFERED": "1"},  # log lines appear at once
             )
             remember(os.getpid(), self.proc.pid)
 
@@ -360,10 +366,14 @@ def run(app_program: str | None = None) -> int:
         @staticmethod
         def _newer() -> str | None:
             try:
-                return newer_version()
+                latest = newer_version()
             except Exception:  # noqa: BLE001 - offline: just carry on
                 traceback.print_exc()
                 return None
+            # an install of this very commit just failed: start as is, don't loop on it
+            if latest and latest == os.environ.get("TRACKDIGGER_FAILED_UPDATE"):
+                return None
+            return latest
 
         def clicked(self, _=None) -> None:
             """You opened TrackDigger (Dock icon, app icon or the menu): look for a newer
@@ -372,6 +382,9 @@ def run(app_program: str | None = None) -> int:
             threading.Thread(target=self._clicked, daemon=True).start()
 
         def _clicked(self, quiet: bool = True) -> None:
+            if self.restart or self.updating:
+                open_starting_page()  # an update is already on its way
+                return
             latest = self._newer()
             if not latest:
                 if not quiet:
@@ -386,10 +399,19 @@ def run(app_program: str | None = None) -> int:
             threading.Thread(target=self._clicked, args=(False,), daemon=True).start()
 
         def _install_and_restart(self, latest: str) -> None:
+            if self.updating:
+                return  # one install at a time
+            self.updating = True
             notify("TrackDigger", "Updating to the newest version (about a minute)…")
             self.stop_server()
             PIDS.unlink(missing_ok=True)
-            if not install_update(latest):
+            print(f"update: installing {latest[:7]}", flush=True)
+            if install_update(latest):
+                print("update: installed, restarting", flush=True)
+                os.environ.pop("TRACKDIGGER_FAILED_UPDATE", None)
+            else:
+                print("update: FAILED, starting the installed version", flush=True)
+                os.environ["TRACKDIGGER_FAILED_UPDATE"] = latest
                 notify(
                     "TrackDigger", "The update failed (see ~/Library/Logs/TrackDigger-update.log)."
                 )
@@ -413,6 +435,7 @@ def run(app_program: str | None = None) -> int:
             threading.Thread(target=self._install_and_restart, args=(latest,), daemon=True).start()
 
         def quit(self, _=None) -> None:
+            print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} Quit chosen in the menu", flush=True)
             self.status.title = "Stopping…"
             self.stop_server()
             PIDS.unlink(missing_ok=True)

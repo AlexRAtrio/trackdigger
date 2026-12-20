@@ -51,6 +51,7 @@
 {% endif %}
 {% if mixes %}
 <h2>Mixes to split</h2>
+{% if recheck.running %}<p class="notice" hx-get="/review" hx-trigger="every 4s" hx-select="main" hx-target="main" hx-swap="outerHTML">Looking again for the track lists of mixes cut only at silences ({{ recheck.done }} of {{ recheck.total }})… this page updates by itself.</p>{% endif %}
 <p class="muted">Long videos that look like several songs. Nothing is cut until you check the cut points and approve them.</p>
 <div class="panel">
   <table>

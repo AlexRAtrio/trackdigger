@@ -346,3 +346,8 @@ main, header { max-width: 1300px; }
 
 /* 0.21.1: the sticky top bar is solid, so the page scrolling under it never shows through */
 header { background: linear-gradient(135deg, #1c1442, #14102e 60%, #241338); backdrop-filter: none; -webkit-backdrop-filter: none; z-index: 50; }
+
+/* installed version next to the name, and the "restarting" banner */
+header .brand .version { align-self: flex-end; font-size: .9rem; letter-spacing: .04em; text-transform: none; color: var(--muted, #a9a3c9); background: none; -webkit-text-fill-color: currentColor; }
+#restarting { position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%); z-index: 50; padding: .7rem 1.2rem; border-radius: 14px; background: #2a2340; border: 1px solid var(--amber, #fbbf24); }
+#restarting[hidden] { display: none; }

@@ -217,6 +217,7 @@ def create_app(
             mixes=[
                 {**m, "track": e.state.get(m["video_id"])} for m in e.state.mixes(status="review")
             ],
+            recheck=dict(RECHECK),
         )
 
     @app.post("/replace/{video_id}")
@@ -705,11 +706,12 @@ def create_app(
     def alive():
         """Every open TrackDigger page calls this, so the Dock icon knows a tab exists."""
         app.state.tab_seen = time.time()
-        return {"ok": True}
+        return {"ok": True, "version": __version__}
 
     @app.post("/quit", response_class=HTMLResponse)
     def quit_everything():
         """The Quit button: stop the server (and with it the menu-bar app and the Funnel)."""
+        print(f"{now()} Quit pressed on the TrackDigger page", flush=True)
         threading.Timer(0.5, lambda: os.kill(os.getpid(), signal.SIGINT)).start()
         return HTMLResponse(
             "<body style='background:#0b0820;color:#fff;font:22px system-ui;display:grid;"
@@ -892,42 +894,52 @@ def create_app(
     return app
 
 
+RECHECK = {"running": False, "done": 0, "total": 0}  # shown on the Review page
+GONE = ("unavailable", "private", "removed", "terminated", "does not exist")
+
+
 def _recheck_silence_mixes(engine: Engine) -> None:
     """Mixes whose cut points came only from silences: look for a real track list again
     (on the video, then on other uploads of it). Once per MIX_RECHECK_VERSION."""
     s = engine.settings
     if s.mixes_rechecked >= MIX_RECHECK_VERSION:
         return
+    todo = [m for m in engine.state.mixes(status="review") if m["source"] == "silence"]
+    RECHECK.update(running=bool(todo), done=0, total=len(todo))
     failed = False
-    for mix in engine.state.mixes(status="review"):
-        if mix["source"] != "silence":
-            continue
-        vid = mix["video_id"]
-        try:
-            new = engine.redetect_mix(vid)
-            print(f"Mix re-check {vid}: {new['source']}, {len(new['parts'])} parts", flush=True)
-        except ValueError:
-            print(f"Mix re-check {vid}: still no track list", flush=True)
-        except Exception as e:  # noqa: BLE001 - one bad video must not stop the others
-            failed = True
-            print(f"Mix re-check {vid} failed: {e}", flush=True)
+    try:
+        for mix in todo:
+            vid = mix["video_id"]
+            try:
+                new = engine.redetect_mix(vid)
+                print(f"Mix re-check {vid}: {new['source']}, {len(new['parts'])} parts", flush=True)
+            except ValueError:
+                print(f"Mix re-check {vid}: still no track list", flush=True)
+            except Exception as e:  # noqa: BLE001 - one bad video must not stop the others
+                gone = any(w in str(e).lower() for w in GONE)  # a deleted video: nothing to find
+                failed = failed or not gone
+                print(f"Mix re-check {vid} failed: {e}", flush=True)
+            RECHECK["done"] += 1
+    finally:
+        RECHECK["running"] = False
     if not failed:
         s.mixes_rechecked = MIX_RECHECK_VERSION
         save_settings(s)
 
 
 def _refile_once(engine: Engine) -> None:
-    """Jobs to do once after an update: look again at mixes cut only at silences, then
-    re-file the library so artists with only a few songs move into their genre's mix (and
+    """Jobs to do once after an update: look again at mixes cut only at silences (at once),
+    then re-file the library so artists with only a few songs move into their genre's mix (and
     back out once they have more)."""
-    time.sleep(20)  # let the app finish starting
     try:
         _recheck_silence_mixes(engine)
     except Exception as e:  # noqa: BLE001
+        RECHECK["running"] = False
         print(f"Mix re-check stopped: {e}", flush=True)
     s = engine.settings
     if s.library_refiled >= REFILE_VERSION:
         return
+    time.sleep(10)  # let the app finish starting
     try:
         engine.refile()
     except RuntimeError:
