@@ -41,6 +41,7 @@ BROWSERS = ["", "chrome", "firefox", "safari", "edge", "brave", "chromium", "ope
 
 
 REFILE_VERSION = 2  # bump to re-file the library once more after an update
+MIX_RECHECK_VERSION = 1  # bump to look again at mixes cut only at silences
 
 
 def create_app(
@@ -883,27 +884,48 @@ def create_app(
     return app
 
 
+def _recheck_silence_mixes(engine: Engine) -> None:
+    """Mixes whose cut points came only from silences: look for a real track list again
+    (on the video, then on other uploads of it). Once per MIX_RECHECK_VERSION."""
+    s = engine.settings
+    if s.mixes_rechecked >= MIX_RECHECK_VERSION:
+        return
+    failed = False
+    for mix in engine.state.mixes(status="review"):
+        if mix["source"] != "silence":
+            continue
+        vid = mix["video_id"]
+        try:
+            new = engine.redetect_mix(vid)
+            print(f"Mix re-check {vid}: {new['source']}, {len(new['parts'])} parts", flush=True)
+        except ValueError:
+            print(f"Mix re-check {vid}: still no track list", flush=True)
+        except Exception as e:  # noqa: BLE001 - one bad video must not stop the others
+            failed = True
+            print(f"Mix re-check {vid} failed: {e}", flush=True)
+    if not failed:
+        s.mixes_rechecked = MIX_RECHECK_VERSION
+        save_settings(s)
+
+
 def _refile_once(engine: Engine) -> None:
-    """After the update that brought genre mixes: re-file the library once, so artists with
-    only a few songs move into their genre's mix (and back out once they have more)."""
+    """Jobs to do once after an update: look again at mixes cut only at silences, then
+    re-file the library so artists with only a few songs move into their genre's mix (and
+    back out once they have more)."""
+    time.sleep(20)  # let the app finish starting
+    try:
+        _recheck_silence_mixes(engine)
+    except Exception as e:  # noqa: BLE001
+        print(f"Mix re-check stopped: {e}", flush=True)
     s = engine.settings
     if s.library_refiled >= REFILE_VERSION:
         return
-    time.sleep(20)  # let the app finish starting
     try:
         engine.refile()
     except RuntimeError:
         return  # a sync is running: try again at the next start
     s.library_refiled = REFILE_VERSION
     save_settings(s)
-    # mixes whose cut points came only from silences: look for a real track list again
-    for mix in engine.state.mixes(status="review"):
-        if mix["source"] != "silence":
-            continue
-        try:
-            engine.redetect_mix(mix["video_id"])
-        except Exception:  # noqa: BLE001 - one bad video must not stop the others
-            logging.getLogger(__name__).debug("Mix re-check failed", exc_info=True)
 
 
 def _safe_run(engine: Engine, ids: list[int] | None, job: Job) -> None:

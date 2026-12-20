@@ -128,6 +128,23 @@ def propose(
     return ("comments", best) if best else ("", [])
 
 
+def fit(parts: list[dict], shift: float, duration: float) -> list[dict]:
+    """Another upload's parts moved by `shift` seconds and trimmed to this copy's length.
+    A song cut short at either edge is kept if most of it is there."""
+    out = []
+    for p in parts:
+        start, end = p["start"] + shift, p["end"] + shift
+        a, b = max(0.0, start), min(duration, end)
+        if b - a < 1 or (b - a < (end - start) / 2 and b - a < MIN_PART_SECONDS):
+            continue
+        out.append({**p, "start": round(a, 2), "end": round(b, 2)})
+    if out and out[0]["start"] > 5:
+        out.insert(0, {"start": 0.0, "end": out[0]["start"], "artist": None, "title": ""})
+    if out:
+        out[-1]["end"] = round(duration, 2)
+    return out if len(out) >= MIN_PARTS else []
+
+
 def fill_artist(parts: list[dict], video_title: str) -> list[dict]:
     """A concert or album ("Scorpions - Acoustica") whose list gives only song titles: the
     songs are by the artist the video title names."""

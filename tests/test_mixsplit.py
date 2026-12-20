@@ -257,3 +257,76 @@ def test_a_mix_with_no_list_borrows_one_from_another_upload_of_the_same_length(m
     mix = e.redetect_mix("mixvid00001")
     assert mix["source"] == "another upload's description" and len(mix["parts"]) == 3
     assert other in mix["hint"]
+
+
+def test_another_uploads_times_are_moved_to_fit_this_copy():
+    from trackdigger.mixsplit import fit
+
+    parts = [
+        {"start": 0.0, "end": 52.0, "artist": None, "title": ""},
+        {"start": 52.0, "end": 300.0, "artist": "S", "title": "One"},
+        {"start": 300.0, "end": 600.0, "artist": "S", "title": "Two"},
+        {"start": 600.0, "end": 900.0, "artist": "S", "title": "Three"},
+    ]
+    got = fit(parts, -100.0, 780.0)  # the other upload has 100 s more at the start
+    assert [p["title"] for p in got] == ["One", "Two", "Three"]
+    assert got[0]["start"] == 0.0 and got[1]["start"] == 200.0 and got[-1]["end"] == 780.0
+    assert fit(parts, 0.0, 900.0) == parts
+
+
+def test_two_copies_of_a_recording_are_lined_up_by_their_loudness():
+    import random
+
+    from trackdigger.audio import best_lag
+
+    rnd = random.Random(1)
+    theirs = [rnd.random() * 1000 for _ in range(3000)]
+    ours = theirs[150:]  # ours starts 150 steps later in their recording
+    lag, score, runner_up = best_lag(ours, theirs, 300)
+    assert lag == -150 and score > 0.9 and runner_up < 0.5
+
+
+def _noise_wav(path, loudness, rate=8000, block=0.2):
+    import random
+    import struct
+    import wave
+
+    rnd = random.Random(7)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        frames = bytearray()
+        for level in loudness:
+            for _ in range(int(rate * block)):
+                frames += struct.pack("<h", int(level * (rnd.random() * 2 - 1)))
+        w.writeframes(bytes(frames))
+
+
+def test_a_longer_upload_with_a_list_is_lined_up_by_sound(mix_engine, tmp_path):
+    import random
+
+    e = mix_engine
+    rnd = random.Random(3)
+    levels = [rnd.choice([200, 2000, 9000, 20000]) for _ in range(600)]  # 120 s
+    extra = 50  # the other upload has 10 s more at the start
+    ours, theirs = tmp_path / "ours.wav", tmp_path / "theirs.wav"
+    _noise_wav(ours, levels[extra:])
+    _noise_wav(theirs, levels)
+    track = e.state.get("mixvid00001")
+    track.source_path, track.duration = str(ours), 110.0
+    e.state.save(track)
+    e.state.save_mix("mixvid00001", "silence", [{"start": 0, "end": 110, "title": ""}])
+    other = "otherupload"
+    e.backend.video_info = lambda vid, cookies=None: (
+        {"description": "0:00 Intro\n0:30 A - One\n1:10 B - Two\n1:40 C - Three"}
+        if vid == other
+        else {"chapters": None, "description": ""}
+    )
+    e.backend.fetch_comments = lambda vid, cookies=None: []
+    e.backend.audio_start = lambda vid, seconds, dest, cookies=None: theirs
+    e.backend.search_results["Great Mix"] = [{"id": other, "duration": 120.0}]
+    mix = e.redetect_mix("mixvid00001")
+    assert mix["source"] == "another upload's description"
+    starts = {p["title"]: p["start"] for p in mix["parts"]}
+    assert abs(starts["One"] - 20) < 0.5 and abs(starts["Three"] - 90) < 0.5

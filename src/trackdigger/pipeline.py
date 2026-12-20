@@ -513,7 +513,8 @@ class Engine:
                     if parts:
                         notes.append(
                             "This video has no track list, so the times come from another "
-                            f"upload of the same length: youtube.com/watch?v={other}"
+                            f"upload of the same concert: youtube.com/watch?v={other}. "
+                            "Check a cut or two."
                         )
                 if not parts:
                     notes.append(
@@ -538,32 +539,72 @@ class Engine:
 
     def _other_upload(self, track: Track, duration: float) -> tuple[str, list[dict], str | None]:
         """No track list on the video itself: look at other uploads of the same video (same
-        title, same length within a few seconds) for chapters, a description or a comment."""
+        title, about the same length) for chapters, a description or a comment. When the other
+        upload is longer or shorter (an extra intro, say), the two are lined up by their sound
+        so the times fit this copy."""
         search = getattr(self.backend, "search", None)
         info_of = getattr(self.backend, "video_info", None)
         comments_of = getattr(self.backend, "fetch_comments", None)
         if not search or not info_of:
             return "", [], None
-        cookies = self.settings.cookies_spec()
+        cookies = None  # other people's public uploads: no need for your browser's sign-in
         try:
             results = search(track.yt_title, cookies, n=8)
         except Exception:  # noqa: BLE001 - a bonus
+            log.info("Mix %s: searching for other uploads failed", track.video_id, exc_info=True)
             return "", [], None
+        close = max(5.0, duration * 0.002)
         for r in results:
             other, length = r.get("id"), r.get("duration")
             if not other or other == track.video_id or not length:
                 continue
-            if abs(float(length) - duration) > max(5.0, duration * 0.002):
+            length = float(length)
+            gap = abs(length - duration)
+            if gap > max(300.0, duration * 0.1):
                 continue
             try:
                 info = info_of(other, cookies)
                 comments = comments_of(other, cookies) if comments_of else []
             except Exception:  # noqa: BLE001
                 continue
-            source, parts = mixsplit.propose(info, duration, comments)
-            if parts:
-                return f"another upload's {source}", parts, other
+            source, parts = mixsplit.propose(info, length, comments)
+            if not parts:
+                continue
+            if gap <= close:
+                return f"another upload's {source}", mixsplit.fit(parts, 0.0, duration), other
+            lag = self._line_up(track, other, gap)
+            log.info(
+                "Mix %s: other upload %s, %.0f s apart, lag %s", track.video_id, other, gap, lag
+            )
+            if lag is not None:
+                return f"another upload's {source}", mixsplit.fit(parts, lag, duration), other
         return "", [], None
+
+    def _line_up(self, track: Track, other: str, gap: float) -> float | None:
+        """Seconds to add to the other upload's times so they fit this copy, found by
+        comparing the loudness of the first minutes of both. None when unsure."""
+        grab = getattr(self.backend, "audio_start", None)
+        src = Path(track.source_path or "")
+        if not grab or not src.exists():
+            return None
+        rate, span = 5, 600.0
+        reach = gap + 30.0
+        tmp = self.library / ".trackdigger" / "tmp"
+        try:
+            theirs_file = grab(other, span + reach, tmp, None)
+            ours = audio.envelope(src, span + reach, rate=rate)
+            theirs = audio.envelope(theirs_file, span + reach, rate=rate)
+        except Exception:  # noqa: BLE001 - a bonus
+            log.info("Mix %s: lining up with %s failed", track.video_id, other, exc_info=True)
+            return None
+        finally:
+            for f in tmp.glob(f"{other}-start.*"):
+                f.unlink(missing_ok=True)
+        lag, score, runner_up = audio.best_lag(ours, theirs, int(reach * rate))
+        log.info("Mix %s: line-up score %.2f (next best %.2f)", track.video_id, score, runner_up)
+        if score < 0.5 or score - runner_up < 0.15:
+            return None
+        return lag / rate
 
     def redetect_mix(self, video_id: str) -> dict:
         """Look for cut points again, asking YouTube for the chapters, description and

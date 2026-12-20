@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+import operator
 import os
 import re
 import shutil
@@ -178,3 +180,67 @@ def to_jpeg(data: bytes) -> bytes:
     if proc.returncode != 0 or not proc.stdout:
         raise RuntimeError("Could not convert the cover image to JPEG")
     return proc.stdout
+
+
+def envelope(path: Path, seconds: float, start: float = 0.0, rate: int = 5) -> list[float]:
+    """Loudness of the first `seconds` of a file (from `start`), `rate` values a second.
+    Enough to line up two copies of the same recording."""
+    import array
+
+    sr = 4000
+    out = subprocess.run(
+        [
+            ffmpeg(),
+            "-hide_banner",
+            "-nostats",
+            "-ss",
+            str(start),
+            "-t",
+            str(seconds),
+            "-i",
+            str(path),
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            str(sr),
+            "-f",
+            "s16le",
+            "-",
+        ],
+        capture_output=True,
+    ).stdout
+    samples = array.array("h")
+    samples.frombytes(out[: len(out) - len(out) % 2])
+    step = sr // rate
+    env = []
+    for i in range(0, len(samples) - step + 1, step):
+        chunk = samples[i : i + step]
+        env.append((sum(x * x for x in chunk) / step) ** 0.5)
+    return env
+
+
+def best_lag(ours: list[float], theirs: list[float], max_lag: int) -> tuple[int, float, float]:
+    """The shift (in envelope steps) that lines `theirs` up with `ours`:
+    ours[i] ~ theirs[i - lag]. Returns (lag, correlation, best correlation at least
+    5 seconds' worth of steps away), correlations between -1 and 1."""
+
+    def norm(xs: list[float]) -> list[float]:
+        logs = [math.log1p(x) for x in xs]
+        mean = sum(logs) / len(logs)
+        sd = (sum((v - mean) ** 2 for v in logs) / len(logs)) ** 0.5 or 1.0
+        return [(v - mean) / sd for v in logs]
+
+    a, b = norm(ours), norm(theirs)
+    scores: dict[int, float] = {}
+    for lag in range(-max_lag, max_lag + 1):
+        lo, hi = max(0, lag), min(len(a), len(b) + lag)
+        if hi - lo < len(a) // 3:
+            continue
+        seg_a, seg_b = a[lo:hi], b[lo - lag : hi - lag]
+        scores[lag] = sum(map(operator.mul, seg_a, seg_b)) / (hi - lo)
+    if not scores:
+        return 0, 0.0, 0.0
+    lag = max(scores, key=scores.__getitem__)
+    far = [s for k, s in scores.items() if abs(k - lag) >= 25]
+    return lag, scores[lag], max(far, default=0.0)

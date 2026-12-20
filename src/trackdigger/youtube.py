@@ -312,3 +312,29 @@ def _friendly(message: str) -> str:
             "to the account that owns it. " + m
         )
     return m
+
+
+def audio_start(video_id: str, seconds: float, dest_dir: Path, cookies: str | None = None) -> Path:
+    """Only the first `seconds` of a video's sound, at low quality (to line up two uploads)."""
+    from yt_dlp.utils import download_range_func
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    opts = {
+        **_base_opts(cookies),
+        "format": "worstaudio/bestaudio/worst",
+        "outtmpl": str(dest_dir / "%(id)s-start.%(ext)s"),
+        "download_ranges": download_range_func(None, [(0, seconds)]),
+        "overwrites": True,
+    }
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=True)
+            path = Path(ydl.prepare_filename(info))
+    except yt_dlp.utils.DownloadError as e:
+        raise DownloadError(_friendly(str(e))) from e
+    if not path.exists():
+        found = sorted(dest_dir.glob(f"{video_id}-start.*"))
+        if not found:
+            raise DownloadError("The start of the other upload could not be downloaded")
+        path = found[0]
+    return path
