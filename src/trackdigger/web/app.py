@@ -34,15 +34,33 @@ BROWSERS = ["", "chrome", "firefox", "safari", "edge", "brave", "chromium", "ope
 
 
 def create_app(
-    settings: Settings, engine: Engine | None = None, syncthing: Syncthing | None = None
+    settings: Settings,
+    engine: Engine | None = None,
+    syncthing: Syncthing | None = None,
+    with_mcp: bool = False,
 ) -> FastAPI:
-    app = FastAPI(title="TrackDigger", version=__version__, docs_url=None, redoc_url=None)
+    engine = engine or Engine(settings)
+    mcp_app = _mcp_app(engine) if with_mcp else None
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app):
+        if mcp_app is None:
+            yield
+        else:  # the MCP session manager lives as long as the web UI
+            async with mcp_app.router.lifespan_context(mcp_app):
+                yield
+
+    app = FastAPI(
+        title="TrackDigger", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan
+    )
+    if mcp_app is not None:
+        app.router.routes.extend(mcp_app.routes)  # POST/GET/DELETE /mcp
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals["version"] = __version__
     templates.env.filters["mmss"] = _mmss
     templates.env.filters["clean"] = _clean
-    holder = {"engine": engine or Engine(settings), "syncthing": syncthing}
+    holder = {"engine": engine, "syncthing": syncthing}
 
     @app.middleware("http")
     async def hide_parked_features(request: Request, call_next):
@@ -742,14 +760,31 @@ def _share_library(settings: Settings) -> None:
 
 
 def serve(
-    settings: Settings, host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True
+    settings: Settings,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    open_browser: bool = True,
+    with_mcp: bool = True,
 ) -> None:
     import uvicorn
 
-    app = create_app(settings)
+    app = create_app(settings, with_mcp=with_mcp)
     threading.Thread(target=_share_library, args=(settings,), daemon=True).start()
     url = f"http://{host}:{port}"
     print(f"TrackDigger is running at {url}  (Ctrl+C to stop)")
+    if with_mcp:
+        print(f"Claude can use it at http://127.0.0.1:{port}/mcp while it runs")
     if open_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     uvicorn.run(app, host=host, port=port, log_level="warning")
+
+
+def _mcp_app(engine: Engine):
+    """The MCP tools as an HTTP app sharing the web UI's engine, so Claude and the UI see
+    the same jobs. None when the mcp package is missing."""
+    try:
+        from ..mcp_server import build_server
+
+        return build_server(engine).streamable_http_app()
+    except ImportError:
+        return None

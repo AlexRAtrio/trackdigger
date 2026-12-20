@@ -13,16 +13,14 @@ puts every change behind a plan, a backup and an undo.
 
 ## Set up
 
-**Easiest: as a custom connector** (like any other connector in Claude). Start the server and
-leave it running:
+**Easiest: nothing extra to run.** Plain `trackdigger` (the web UI) also serves the tools at
+`http://127.0.0.1:8765/mcp`. Add that once in Claude: Settings, Connectors, Add custom connector.
+Claude can use it whenever TrackDigger is open, and it shares the web UI's jobs, so a sync started
+by Claude shows up in the UI. It only listens on your own computer.
+`trackdigger --no-mcp` (or `mcp_in_ui = false` in the config) turns it off.
 
-```
-trackdigger mcp --http            # add --read-only to start with reading tools only
-```
-
-Then in Claude: Settings, Connectors, Add custom connector, URL `http://127.0.0.1:8766/mcp`
-(`--port` changes the port). It only listens on your own computer. It has to be running when
-Claude uses it.
+**Tools without the web UI:** `trackdigger mcp --http` serves only the tools, at
+`http://127.0.0.1:8766/mcp` (`--port` changes it, `--read-only` keeps to the reading tools).
 
 **Or let Claude start it itself (stdio):**
 
@@ -37,7 +35,8 @@ Claude uses it.
    (Desktop apps don't see your shell's PATH, so use the full path.) Add `"--read-only"` to `args`
    to start with reading tools only. Restart Claude Desktop.
    **Claude Code:** `claude mcp add trackdigger -- trackdigger mcp`.
-3. Don't run a sync in the web app and through Claude at the same time.
+3. With the stdio route, don't run a sync in the web app and through Claude at the same time
+   (the built-in `/mcp` route doesn't have this problem).
 
 ## Tools
 

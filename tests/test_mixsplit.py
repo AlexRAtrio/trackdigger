@@ -166,12 +166,13 @@ def test_bare_no_browser_flag_means_the_ui_command(monkeypatch):
     from trackdigger import cli
 
     seen = {}
-    monkeypatch.setattr(cli, "load_settings", lambda: object())
+    monkeypatch.setattr(cli, "load_settings", lambda: cli.Settings())
     monkeypatch.setattr(
         "trackdigger.web.app.serve",
-        lambda s, host, port, open_browser: seen.update(b=open_browser),
+        lambda s, host, port, open_browser, with_mcp: seen.update(b=open_browser, m=with_mcp),
     )
-    assert cli.main(["--no-browser"]) == 0 and seen == {"b": False}
+    assert cli.main(["--no-browser"]) == 0 and seen == {"b": False, "m": True}
+    assert cli.main(["--no-mcp"]) == 0 and seen == {"b": True, "m": False}
 
 
 COMMENT = """Just so I don't have to look for this every time I'm back:
@@ -205,3 +206,11 @@ def test_looking_again_replaces_silence_cuts_with_the_comment_tracklist(mix_engi
     client = TestClient(create_app(settings, engine=e))
     r = client.post("/mix/mixvid00001/redetect", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/mix/mixvid00001"
+
+
+def test_a_forgotten_mix_video_does_not_break_review(mix_engine, settings):
+    e = mix_engine
+    e.forget("mixvid00001")
+    assert e.state.mixes(status="review") == []
+    client = TestClient(create_app(settings, engine=e))
+    assert client.get("/review").status_code == 200

@@ -27,7 +27,13 @@ def cmd_mcp(args, settings: Settings) -> int:
 def cmd_ui(args, settings: Settings) -> int:
     from .web.app import serve
 
-    serve(settings, host=args.host, port=args.port, open_browser=not args.no_browser)
+    serve(
+        settings,
+        host=args.host,
+        port=args.port,
+        open_browser=not args.no_browser,
+        with_mcp=settings.mcp_in_ui and not getattr(args, "no_mcp", False),
+    )
     return 0
 
 
@@ -165,6 +171,7 @@ def build_parser() -> argparse.ArgumentParser:
     ui.add_argument("--host", default="127.0.0.1")
     ui.add_argument("--port", type=int, default=8765)
     ui.add_argument("--no-browser", action="store_true")
+    ui.add_argument("--no-mcp", action="store_true", help="don't serve the Claude tools at /mcp")
     ui.set_defaults(func=cmd_ui)
 
     mcp = sub.add_parser("mcp", help="run the MCP server so Claude can look after the library")
@@ -213,7 +220,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0].split("=")[0] in ("--no-browser", "--host", "--port"):
+    if argv and argv[0].split("=")[0] in ("--no-browser", "--no-mcp", "--host", "--port"):
         argv.insert(0, "ui")  # `trackdigger --no-browser` means `trackdigger ui --no-browser`
     args = parser.parse_args(argv)
     logging.basicConfig(

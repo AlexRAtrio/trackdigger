@@ -315,3 +315,31 @@ b, strong, th { font-weight: 400; }
 label { font-size: .95rem; }
 .small, .muted[style*="font-size:.8rem"] { font-size: .95rem !important; }
 th { font-size: .85rem; }
+
+/* ---- Readability pass for Jersey 15 (0.15.3): its letters are small for their size ---------- */
+html { font-size: 19px; }  /* rem sizes (labels, buttons, tables) grow with the body text */
+body { font-size: 23px; line-height: 1.4; }
+header nav a { font-size: 1.25rem; padding: .35rem .85rem; }
+h1 { font-size: 2rem; }
+header .brand { font-size: 1.8rem; }
+h2 { font-size: 1rem; }
+label { font-size: 1.05rem; }
+p label, label[style*="inline"] { font-size: 1.1rem; color: var(--text); }
+th { font-size: .95rem; }
+.small, button.small, .btn.small { font-size: 1rem; }
+.muted { font-size: inherit; }
+[style*="font-size:.8rem"], [style*="font-size: .8rem"], [style*="font-size:.75rem"],
+[style*="font-size:.85rem"], [style*="font-size:.82rem"] { font-size: 1rem !important; }
+.lib-artists a { font-size: 1.05rem; }
+.lib-artists a.sub { font-size: 1rem; }
+.lib-artists h3 { font-size: .95rem; }
+.album-card span { font-size: 1rem; }
+.prop .fld { font-size: .9rem; }
+.prop .why { font-size: 1rem; }
+.badge { font-size: .9rem; }
+footer { font-size: .95rem; }
+input, select, textarea, button, .btn { font-size: 1.05rem; }
+.log { font-size: .85rem; }
+main, header { max-width: 1300px; }
+.lib { grid-template-columns: 250px 1fr; }
+.lib-table td.clip { max-width: 15rem; }

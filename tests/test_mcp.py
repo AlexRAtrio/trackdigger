@@ -120,3 +120,27 @@ def test_server_exposes_only_reading_tools_when_read_only(engine):
     assert ro == set(mcp_server.READ_TOOLS)
     assert {"apply_plan", "plan_edit_songs", "undo", "start_sync"} <= full
     assert not any("credential" in n or "env" in n.split("_") for n in full)
+
+
+def test_the_web_ui_also_serves_the_mcp_tools(settings, engine):
+    from fastapi.testclient import TestClient
+
+    from trackdigger.web.app import create_app
+
+    app = create_app(settings, engine=engine, with_mcp=True)
+    headers = {"Accept": "application/json, text/event-stream", "Host": "127.0.0.1:8765"}
+    init = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        },
+    }
+    with TestClient(app, base_url="http://127.0.0.1:8765") as c:
+        r = c.post("/mcp", json=init, headers=headers)
+        assert r.status_code == 200, r.text
+        assert "trackdigger" in r.text
+        assert c.get("/").status_code == 200  # the UI still works next to it

@@ -42,6 +42,8 @@ class Settings:
     suggest_sponsorblock: bool = True
     # Recommendations are parked until after the Android app: hidden unless this is true.
     show_recommendations: bool = False
+    # Serve the MCP tools for Claude at /mcp on the web UI's port while TrackDigger runs.
+    mcp_in_ui: bool = True
     # Recommendations. The keys live only in this settings file, never in the library or repo.
     lastfm_key: str = ""
     google_client_id: str = ""

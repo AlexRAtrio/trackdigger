@@ -506,6 +506,7 @@ class State:
         """Forget a track entirely. Its library file, if any, is left alone."""
         with self.tx() as c:
             c.execute("DELETE FROM playlist_items WHERE video_id = ?", (video_id,))
+            c.execute("DELETE FROM mixes WHERE video_id = ?", (video_id,))
             c.execute("DELETE FROM tracks WHERE video_id = ?", (video_id,))
 
     def add_track(self, track: Track) -> bool:
@@ -606,8 +607,11 @@ class State:
         return {**dict(row), "parts": json.loads(row["parts"])} if row else None
 
     def mixes(self, status: str | None = None) -> list[dict]:
-        sql = "SELECT * FROM mixes" + (" WHERE status = ?" if status else "")
-        rows = self._all(sql + " ORDER BY created_at", (status,) if status else ())
+        # only mixes whose video is still known (a forgotten video leaves nothing to split)
+        sql = "SELECT m.* FROM mixes m JOIN tracks t ON t.video_id = m.video_id" + (
+            " WHERE m.status = ?" if status else ""
+        )
+        rows = self._all(sql + " ORDER BY m.created_at", (status,) if status else ())
         return [{**dict(r), "parts": json.loads(r["parts"])} for r in rows]
 
     def set_mix_status(self, video_id: str, status: str) -> None:
