@@ -45,6 +45,40 @@ def notify(title: str, message: str) -> None:
     subprocess.run(["osascript", "-e", script], check=False)
 
 
+FOCUS_TAB = """
+tell application "Google Chrome"
+  repeat with w in windows
+    set i to 0
+    repeat with t in tabs of w
+      set i to i + 1
+      if URL of t starts with "http://127.0.0.1:PORT" then
+        set active tab index of w to i
+        set index of w to 1
+        activate
+        return "found"
+      end if
+    end repeat
+  end repeat
+end tell
+return "none"
+""".replace("PORT", str(PORT))
+
+
+def show_ui(path: str = "") -> None:
+    """Go to the TrackDigger tab that is already open in Chrome; open one only if there is none."""
+    try:
+        chrome = subprocess.run(["pgrep", "-x", "Google Chrome"], capture_output=True).returncode
+        if chrome == 0:
+            r = subprocess.run(
+                ["osascript", "-e", FOCUS_TAB], capture_output=True, text=True, timeout=10
+            )
+            if r.stdout.strip() == "found":
+                return
+    except (OSError, subprocess.SubprocessError):
+        pass
+    subprocess.run(["open", BASE + path], check=False)
+
+
 def server_command() -> list[str]:
     exe = shutil.which("trackdigger")
     base = [exe] if exe else [sys.executable, "-m", "trackdigger"]
@@ -211,7 +245,7 @@ def run(app_program: str | None = None) -> int:
             self.shown: tuple | None = None
             self.told = 0.0
             self.restart = False
-            self.title = "TD"
+            self.title = None
             self.status = rumps.MenuItem("Starting…")
             self.questions = rumps.MenuItem("Nothing to decide", callback=self.open_discover)
             self.login = rumps.MenuItem("Start when I log in", callback=self.toggle_login)
@@ -293,10 +327,10 @@ def run(app_program: str | None = None) -> int:
 
         # menu ---------------------------------------------------------------------------
         def open_ui(self, _=None) -> None:
-            subprocess.run(["open", BASE])
+            show_ui()
 
         def open_discover(self, _=None) -> None:
-            subprocess.run(["open", BASE + "/discover"])
+            subprocess.run(["open", BASE + "/discover"], check=False)
 
         def toggle_login(self, item) -> None:
             item.state = not item.state
@@ -365,7 +399,7 @@ def run(app_program: str | None = None) -> int:
                 )
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
-            notify("TrackDigger", "Running. Look for \u201cTD\u201d in the menu bar.")
+            notify("TrackDigger", "Running. The logo is in the menu bar and in the Dock.")
 
         # polling ------------------------------------------------------------------------
         @rumps.timer(3)
@@ -393,7 +427,7 @@ def run(app_program: str | None = None) -> int:
             self.questions.title = (
                 f"{n} question{'s' if n != 1 else ''} waiting" if n else "Nothing to decide"
             )
-            self.title = f"TD {n}" if n else "TD"
+            self.title = str(n) if n else None
 
         @rumps.timer(90)
         def ask(self, _) -> None:
