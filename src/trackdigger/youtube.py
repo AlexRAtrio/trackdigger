@@ -7,6 +7,7 @@ site goes through yt-dlp's public API.
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -67,11 +68,20 @@ class PlaylistListing:
 def list_playlist(url: str, cookies: str | None = None) -> PlaylistListing:
     """List a playlist's videos without downloading anything (a "flat" listing)."""
     opts = {**_base_opts(cookies), "extract_flat": "in_playlist", "skip_download": True}
-    try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=False)
-    except yt_dlp.utils.DownloadError as e:  # private playlist without cookies, bad URL, ...
-        raise DownloadError(_friendly(str(e))) from e
+    # With browser cookies, YouTube now and then answers "the playlist does not exist" for a
+    # private playlist that is fine a moment later: try again before giving up.
+    tries = 3 if cookies else 1
+    for attempt in range(tries):
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=False)
+            break
+        except yt_dlp.utils.DownloadError as e:  # private playlist without cookies, bad URL...
+            flaky = "does not exist" in str(e) or "private" in str(e).lower()
+            if attempt + 1 < tries and flaky:
+                time.sleep(4 * (attempt + 1))
+                continue
+            raise DownloadError(_friendly(str(e))) from e
     entries = []
     for e in info.get("entries") or []:
         if not e or not e.get("id"):

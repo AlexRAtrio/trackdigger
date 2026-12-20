@@ -375,7 +375,7 @@ def run(app_program: str | None = None) -> int:
             os.environ["TRACKDIGGER_RESTARTED"] = "1"  # no new browser tab for a restart
             os.execv(program, [program])  # start again (the new version, if it installed)
 
-        @rumps.timer(6 * 3600)
+        @rumps.timer(3600)  # installed only while nothing runs
         def auto_update(self, _) -> None:
             self.update_now(quiet=True)
 

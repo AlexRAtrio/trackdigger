@@ -8,7 +8,7 @@ It puts **TrackDigger.app** (with the logo) on your Desktop; you can move it to 
 Double-click it:
 
 - TrackDigger appears in the **menu bar** (top right). There is no Terminal window.
-- It updates itself: it checks GitHub at start and every 6 hours, installs a newer version and restarts (menu: "Check for updates"). No terminal commands.
+- It updates itself: it checks GitHub at start and every hour, and installs a newer version (with TrackDigger stopped for about a minute) once nothing is downloading (menu: "Check for updates"). No terminal commands.
 - It starts TrackDigger, the Claude tools and the phone link, and turns the Tailscale Funnel on
   (needs Tailscale installed and signed in).
 - The menu shows the status, "Open TrackDigger", the questions waiting (see docs/discover.md),
