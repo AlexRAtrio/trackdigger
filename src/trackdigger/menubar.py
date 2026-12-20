@@ -9,8 +9,10 @@ import json
 import os
 import plistlib
 import shutil
+import signal
 import subprocess
 import sys
+import time
 import traceback
 import urllib.parse
 import urllib.request
@@ -21,6 +23,7 @@ BASE = f"http://127.0.0.1:{PORT}"
 ICON = Path(__file__).parent / "web" / "static" / "menubar.png"
 AGENT = Path.home() / "Library" / "LaunchAgents" / "app.trackdigger.plist"
 LOG = Path.home() / "Library" / "Logs" / "TrackDigger.log"
+PIDS = Path.home() / ".trackdigger-pids.json"
 
 
 def _get(path: str, timeout: float = 3):
@@ -45,6 +48,36 @@ def server_command() -> list[str]:
     exe = shutil.which("trackdigger")
     base = [exe] if exe else [sys.executable, "-m", "trackdigger"]
     return [*base, "--no-browser"]
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def take_over() -> None:
+    """Stop a menu-bar app and server left over from an earlier start, so there is only one."""
+    try:
+        old = json.loads(PIDS.read_text())
+    except (OSError, ValueError):
+        return
+    for pid in (old.get("menubar"), old.get("server")):
+        if isinstance(pid, int) and pid != os.getpid() and _alive(pid):
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                continue
+    for _ in range(40):  # up to 10 s for them to go (the Funnel is turned off on the way)
+        if not any(_alive(p) for p in old.values() if isinstance(p, int) and p != os.getpid()):
+            break
+        time.sleep(0.25)
+
+
+def remember(menubar: int, server: int | None) -> None:
+    PIDS.write_text(json.dumps({"menubar": menubar, "server": server}))
 
 
 def login_item_on() -> bool:
@@ -77,6 +110,7 @@ def run(app_program: str | None = None) -> int:
         def __init__(self) -> None:
             super().__init__("TrackDigger", icon=str(ICON), template=False, quit_button=None)
             self.proc: subprocess.Popen | None = None
+            self.opened = False
             self.shown: tuple | None = None
             self.title = "TD"
             self.status = rumps.MenuItem("Starting…")
@@ -96,10 +130,19 @@ def run(app_program: str | None = None) -> int:
         # the server -------------------------------------------------------------------
         def start_server(self) -> None:
             LOG.parent.mkdir(parents=True, exist_ok=True)
+            take_over()
+            try:
+                _get("/discover/pending.json", timeout=1)
+                # something else (an older TrackDigger) still holds the port
+                subprocess.run(["pkill", "-f", "trackdigger --no-browser"], check=False)
+                time.sleep(2)
+            except OSError:
+                pass
             log = open(LOG, "ab")  # noqa: SIM115 - lives as long as the server
             self.proc = subprocess.Popen(
                 server_command(), stdout=log, stderr=log, stdin=subprocess.DEVNULL
             )
+            remember(os.getpid(), self.proc.pid)
 
         def stop_server(self) -> None:
             if self.proc and self.proc.poll() is None:
@@ -123,10 +166,11 @@ def run(app_program: str | None = None) -> int:
         def quit(self, _=None) -> None:
             self.status.title = "Stopping…"
             self.stop_server()
+            PIDS.unlink(missing_ok=True)
             rumps.quit_application()
 
         # polling ------------------------------------------------------------------------
-        @rumps.timer(10)
+        @rumps.timer(3)
         def refresh(self, _) -> None:
             if self.proc and self.proc.poll() is not None:
                 self.status.title = "Stopped unexpectedly. See ~/Library/Logs/TrackDigger.log"
@@ -138,6 +182,9 @@ def run(app_program: str | None = None) -> int:
                 return
             n = len(data["questions"])
             self.status.title = "TrackDigger is running"
+            if not self.opened:  # open the web page as soon as the server answers
+                self.opened = True
+                self.open_ui()
             self.questions.title = (
                 f"{n} question{'s' if n != 1 else ''} waiting" if n else "Nothing to decide"
             )
