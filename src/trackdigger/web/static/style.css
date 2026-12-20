@@ -274,3 +274,37 @@ footer { opacity: .7; }
   header { background: rgba(14, 16, 44, .95); }
 }
 .fields select { width: 100%; }
+
+/* ---- Pixel type, one button colour, bigger logo (0.14.2) ------------------------------------ */
+@font-face { font-family: "Pixelify Sans"; font-weight: 400; font-display: swap; src: url(/static/fonts/pixelify-sans-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "Pixelify Sans"; font-weight: 600; font-display: swap; src: url(/static/fonts/pixelify-sans-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "Pixelify Sans"; font-weight: 700; font-display: swap; src: url(/static/fonts/pixelify-sans-latin-700-normal.woff2) format("woff2"); }
+:root { font-family: "Pixelify Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+body, button, input, select, textarea { font-family: inherit; }
+body { font-size: 17px; letter-spacing: .01em; }
+h1 { font-weight: 700; letter-spacing: .02em; font-size: 1.9rem; }
+h2 { font-weight: 600; }
+.log, code, .lib-table td.num, pre { font-family: ui-monospace, Menlo, Consolas, monospace; }
+code { font-size: .85em; }
+
+/* the wordmark: the logo's colours, cyan TRACK and pink DIGGER with a pixel outline */
+header { padding: .3rem 1.2rem .3rem .5rem; border-radius: 40px; gap: 1rem; min-height: 96px; }
+header img { width: auto; height: 84px; border-radius: 16px; image-rendering: pixelated; filter: drop-shadow(0 6px 14px rgba(236, 72, 153, .35)); }
+header .brand { display: flex; gap: .55rem; font-size: 2.1rem; font-weight: 700; letter-spacing: .08em; line-height: 1; text-transform: uppercase; }
+header .brand span { background: none; -webkit-background-clip: border-box; background-clip: border-box; }
+header .brand .b1 { color: #d9fbff; text-shadow: 2px 0 #0b6fa8, -2px 0 #0b6fa8, 0 2px #0b6fa8, 0 -2px #0b6fa8, 0 0 14px rgba(34, 211, 238, .75); }
+header .brand .b2 { color: #ffe3f6; text-shadow: 2px 0 #b0197a, -2px 0 #b0197a, 0 2px #b0197a, 0 -2px #b0197a, 0 0 14px rgba(236, 72, 153, .8); }
+header nav a { font-size: 1.05rem; }
+
+/* every call-to-action wears the active-tab colour */
+header nav a.active, .primary, .seg button.on {
+  color: #fff; border-color: rgba(255, 255, 255, .18);
+  background: linear-gradient(135deg, rgba(124, 58, 237, .6), rgba(236, 72, 153, .5));
+  box-shadow: inset 0 1px 0 var(--glass-hi), 0 0 18px rgba(168, 85, 247, .35);
+}
+.primary { font-weight: 600; }
+.primary:hover { border-color: rgba(255, 255, 255, .45); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 0 0 3px rgba(168, 85, 247, .25), 0 10px 26px rgba(168, 85, 247, .45); }
+@media (max-width: 760px) { header { flex-wrap: wrap; border-radius: 28px; } header .brand { font-size: 1.5rem; } }
+body { font-size: 18px; }
+:root { --muted: #b3b4dc; }
+.small { font-size: .85rem; }
