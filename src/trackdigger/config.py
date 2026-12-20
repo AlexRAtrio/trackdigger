@@ -44,6 +44,9 @@ class Settings:
     show_recommendations: bool = False
     # Serve the MCP tools for Claude at /mcp on the web UI's port while TrackDigger runs.
     mcp_in_ui: bool = True
+    # Secret part of the outside address (/mcp/<token>), made on first start. Only that path
+    # answers requests that come through a tunnel such as Tailscale Funnel.
+    mcp_token: str = ""
     # Recommendations. The keys live only in this settings file, never in the library or repo.
     lastfm_key: str = ""
     google_client_id: str = ""

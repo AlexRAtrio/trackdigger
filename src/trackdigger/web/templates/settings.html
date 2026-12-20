@@ -43,6 +43,18 @@
   <p><label style="display:inline"><input type="checkbox" name="suggest_sponsorblock" value="true" {{ 'checked' if settings.suggest_sponsorblock }}> Suggest cutting non-music parts reported to SponsorBlock (applause, talking, intros)</label></p>
   <button class="primary">Save</button>
 </form>
+{% if mcp_on %}
+<div class="panel">
+  <h2>Claude</h2>
+  <p class="muted">While TrackDigger is open, Claude can look after the library with its tools. Changes always come as a plan you confirm, with a backup and undo. See <code>docs/mcp.md</code>.</p>
+  <label>Claude app (Settings, Connectors, Add custom connector), through Tailscale Funnel. Keep this link private: it is the password.</label>
+  <input readonly style="width:100%" value="{{ mcp_url }}" onclick="this.select()">
+  <label style="margin-top:.6rem">Once, in a terminal, so Tailscale passes only that link on (the rest of TrackDigger stays private)</label>
+  <input readonly style="width:100%" value="{{ funnel }}" onclick="this.select()">
+  <label style="margin-top:.6rem">Claude Code on this computer</label>
+  <input readonly style="width:100%" value="{{ mcp_local }}" onclick="this.select()">
+</div>
+{% endif %}
 <div class="panel muted">
   <p><b>Private playlists:</b> TrackDigger reads cookies from the browser you choose at run time, through yt-dlp. Sign in to YouTube there with the account that owns the playlist. Nothing is stored by TrackDigger. Downloading breaks YouTube's terms of service, so consider using an account you don't mind losing.</p>
   <p><b>Needs:</b> ffmpeg and Deno on your PATH. Run <code>trackdigger doctor</code> to check.</p>

@@ -144,3 +144,43 @@ def test_the_web_ui_also_serves_the_mcp_tools(settings, engine):
         assert r.status_code == 200, r.text
         assert "trackdigger" in r.text
         assert c.get("/").status_code == 200  # the UI still works next to it
+
+
+def test_from_outside_only_the_secret_mcp_link_answers(settings, engine):
+    from fastapi.testclient import TestClient
+
+    from trackdigger.web.app import create_app
+
+    settings.mcp_token = "s3cret"
+    app = create_app(settings, engine=engine, with_mcp=True)
+    accept = {"Accept": "application/json, text/event-stream"}
+    init = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        },
+    }
+    funnel = {**accept, "Host": "alex-mac.tail1234.ts.net", "X-Forwarded-For": "34.1.2.3"}
+    with TestClient(app, base_url="http://127.0.0.1:8765") as c:
+        assert c.post("/mcp/s3cret", json=init, headers=funnel).status_code == 200
+        assert c.post("/mcp", json=init, headers=funnel).status_code == 404
+        assert c.post("/mcp/wrong", json=init, headers=funnel).status_code == 404
+        # whether the tunnel strips its mount path or not, the link still works
+        assert c.post("/mcp/s3cret/mcp/s3cret/", json=init, headers=funnel).status_code == 200
+        assert c.get("/", headers=funnel).status_code == 404
+        assert c.get("/settings", headers={"X-Forwarded-For": "1.2.3.4"}).status_code == 404
+        # a web page that renames itself to 127.0.0.1 (DNS rebinding) still names its own host
+        assert (
+            c.post("/mcp", json=init, headers={**accept, "Host": "evil.example"}).status_code == 404
+        )
+        page = c.get("/settings")
+        assert page.status_code == 200 and "/mcp/s3cret" in page.text
+        assert (
+            "tailscale funnel --bg --set-path /mcp/s3cret http://127.0.0.1:8765/mcp/s3cret"
+            in page.text
+        )
+        assert c.post("/mcp/s3cret", json=init, headers=accept).status_code == 200

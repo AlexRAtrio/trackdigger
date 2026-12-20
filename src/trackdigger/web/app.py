@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import secrets
 import threading
 import webbrowser
 from pathlib import Path
@@ -40,7 +41,9 @@ def create_app(
     with_mcp: bool = False,
 ) -> FastAPI:
     engine = engine or Engine(settings)
-    mcp_app = _mcp_app(engine) if with_mcp else None
+    token = settings.mcp_token
+    mcp_app = _mcp_app(engine, token) if with_mcp else None
+    secret_path = f"/mcp/{token}" if token else None
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):
@@ -54,13 +57,25 @@ def create_app(
         title="TrackDigger", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan
     )
     if mcp_app is not None:
-        app.router.routes.extend(mcp_app.routes)  # POST/GET/DELETE /mcp
+        app.router.routes.extend(mcp_app.routes)  # /mcp, and /mcp/<token> for outside
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals["version"] = __version__
     templates.env.filters["mmss"] = _mmss
     templates.env.filters["clean"] = _clean
     holder = {"engine": engine, "syncthing": syncthing}
+
+    @app.middleware("http")
+    async def only_the_secret_mcp_link_from_outside(request: Request, call_next):
+        # The web UI has no accounts, so it must never answer the internet. A request that came
+        # through a tunnel (Tailscale Funnel, ngrok...) or names another host only gets the
+        # MCP tools, and only at the secret path.
+        path = request.url.path.rstrip("/")
+        if secret_path and request.url.path != secret_path and path.endswith(secret_path):
+            request.scope["path"] = path = secret_path  # a tunnel that keeps its mount path
+        if _from_outside(request) and (secret_path is None or path != secret_path):
+            return Response("Not found", status_code=404)
+        return await call_next(request)
 
     @app.middleware("http")
     async def hide_parked_features(request: Request, call_next):
@@ -641,7 +656,18 @@ def create_app(
 
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request):
-        return page(request, "settings.html", browsers=BROWSERS)
+        e = eng()
+        token = e.settings.mcp_token
+        return page(
+            request,
+            "settings.html",
+            browsers=BROWSERS,
+            mcp_on=bool(token) and e.settings.mcp_in_ui,
+            mcp_local=f"{request.base_url}mcp",
+            mcp_url=mcp_public_url(e.settings) if token else "",
+            funnel=f"tailscale funnel --bg --set-path /mcp/{token} "
+            f"{request.base_url}mcp/{token}".replace("localhost", "127.0.0.1"),
+        )
 
     @app.post("/settings")
     def settings_save(
@@ -768,23 +794,75 @@ def serve(
 ) -> None:
     import uvicorn
 
+    if with_mcp and not settings.mcp_token:
+        settings.mcp_token = secrets.token_urlsafe(24)
+        save_settings(settings)
     app = create_app(settings, with_mcp=with_mcp)
     threading.Thread(target=_share_library, args=(settings,), daemon=True).start()
     url = f"http://{host}:{port}"
     print(f"TrackDigger is running at {url}  (Ctrl+C to stop)")
     if with_mcp:
-        print(f"Claude can use it at http://127.0.0.1:{port}/mcp while it runs")
+        print(f"Claude Code on this computer: http://127.0.0.1:{port}/mcp")
+        print(f"Claude connector: {mcp_public_url(settings, port)}  (see docs/mcp.md)")
     if open_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     uvicorn.run(app, host=host, port=port, log_level="warning")
 
 
-def _mcp_app(engine: Engine):
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]", "testserver"}
+PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "forwarded", "tailscale-funnel-request")
+
+
+def _from_outside(request: Request) -> bool:
+    host = (request.headers.get("host") or "").rsplit(":", 1)[0].lower()
+    if host.startswith("[") and "]" in host:  # [::1]:8765
+        host = host[: host.index("]") + 1]
+    return host not in LOCAL_HOSTS or any(h in request.headers for h in PROXY_HEADERS)
+
+
+def tailscale_name() -> str | None:
+    """This computer's Tailscale name (alex-mac.tailxxxx.ts.net), if Tailscale is installed."""
+    import subprocess
+
+    for cmd in ("tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"):
+        try:
+            out = subprocess.run(
+                [cmd, "status", "--json"], capture_output=True, text=True, timeout=5
+            ).stdout
+            name = (json.loads(out).get("Self") or {}).get("DNSName", "").rstrip(".")
+            if name:
+                return name
+        except (OSError, ValueError, subprocess.SubprocessError):
+            continue
+    return None
+
+
+def mcp_public_url(settings: Settings, port: int = 8765) -> str:
+    name = tailscale_name() or "<this-computer>.<your-tailnet>.ts.net"
+    return f"https://{name}/mcp/{settings.mcp_token}"
+
+
+def _mcp_app(engine: Engine, token: str = ""):
     """The MCP tools as an HTTP app sharing the web UI's engine, so Claude and the UI see
-    the same jobs. None when the mcp package is missing."""
+    the same jobs: at /mcp for this computer and at /mcp/<token> for a tunnel. None when the
+    mcp package is missing."""
     try:
+        from mcp.server.transport_security import TransportSecuritySettings
+        from starlette.routing import Route
+
         from ..mcp_server import build_server
 
-        return build_server(engine).streamable_http_app()
+        # Host checks are done by only_the_secret_mcp_link_from_outside, which also lets the
+        # tunnel's own host name through to the secret path.
+        server = build_server(engine)
+        off = TransportSecuritySettings(enable_dns_rebinding_protection=False)
+        try:  # mcp 2.x
+            app = server.streamable_http_app(transport_security=off)
+        except TypeError:  # mcp 1.x keeps it in settings
+            server.settings.transport_security = off
+            app = server.streamable_http_app()
     except ImportError:
         return None
+    if token:
+        app.router.routes.append(Route(f"/mcp/{token}", endpoint=app.routes[0].endpoint))
+    return app

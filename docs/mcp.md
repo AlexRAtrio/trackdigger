@@ -13,11 +13,26 @@ puts every change behind a plan, a backup and an undo.
 
 ## Set up
 
-**Easiest: nothing extra to run.** Plain `trackdigger` (the web UI) also serves the tools at
-`http://127.0.0.1:8765/mcp`. Add that once in Claude: Settings, Connectors, Add custom connector.
-Claude can use it whenever TrackDigger is open, and it shares the web UI's jobs, so a sync started
-by Claude shows up in the UI. It only listens on your own computer.
-`trackdigger --no-mcp` (or `mcp_in_ui = false` in the config) turns it off.
+**Easiest: nothing extra to run.** Plain `trackdigger` (the web UI) also serves the tools, and
+they share the web UI's jobs, so a sync started by Claude shows up in the UI.
+`trackdigger --no-mcp` (or `mcp_in_ui = false` in the config) turns this off.
+
+- **Claude Code on this computer:** `claude mcp add --transport http trackdigger http://127.0.0.1:8765/mcp`.
+- **The Claude app (custom connector):** Claude connects from Anthropic's servers, so it needs a
+  public https address. TrackDigger makes a secret link `/mcp/<token>` on first start (the token is
+  in the config file as `mcp_token`; empty it and restart for a new one). Tailscale Funnel passes
+  only that link on to your computer:
+
+  1. Install Tailscale on this computer and sign in to the same tailnet. Funnel must be allowed
+     for it (the `funnel` node attribute; the command below shows a link if it isn't).
+  2. Copy the command from TrackDigger's Settings page, under Claude, and run it once:
+     `tailscale funnel --bg --set-path /mcp/<token> http://127.0.0.1:8765/mcp/<token>`
+  3. In Claude: Settings, Connectors, Add custom connector, with the https link from the same
+     Settings box (`https://<computer>.<tailnet>.ts.net/mcp/<token>`).
+
+  Anyone with the link can use the tools while TrackDigger is open, so keep it private. Anything
+  else that comes through a tunnel (the web UI, `/mcp` without the token) gets "Not found".
+  `tailscale funnel reset` closes it again.
 
 **Tools without the web UI:** `trackdigger mcp --http` serves only the tools, at
 `http://127.0.0.1:8766/mcp` (`--port` changes it, `--read-only` keeps to the reading tools).
