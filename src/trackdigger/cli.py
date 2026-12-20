@@ -254,8 +254,10 @@ if [ -x "$REAL" ]; then
   ln -sfn "${REAL:h:h}/lib" "${MACOS:h}/lib"
   SITE="$("$PY" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
   cd "$HOME"
-  exec "$MACOS/TrackDigger-python" -c "import site, sys; site.addsitedir('$SITE'); \
+  "$MACOS/TrackDigger-python" -c "import site, sys; site.addsitedir('$SITE'); \
 from trackdigger.cli import main; sys.exit(main(['menubar']))" >> "$LOG" 2>&1
+  [ $? -ne 3 ] && exit 0  # 3: the bundled Python could not load the menu; use the plain one
+  echo "menu bar: falling back to the plain trackdigger command" >> "$LOG"
 fi
 cd "$HOME"
 exec trackdigger menubar >> "$LOG" 2>&1

@@ -183,8 +183,9 @@ def run(app_program: str | None = None) -> int:
     try:
         import rumps
     except ImportError:
-        print("The menu-bar app needs the `rumps` package (macOS only). Reinstall TrackDigger.")
-        return 1
+        print(f"menu bar: cannot load rumps with {sys.executable}:", flush=True)
+        traceback.print_exc()
+        return 3
 
     program = app_program or str(Path(sys.argv[0]).resolve())
     if app_program and refresh_app(Path(app_program)):
@@ -357,6 +358,8 @@ def run(app_program: str | None = None) -> int:
                     return
                 for q in questions:
                     self.dialog(q)
+            except OSError:
+                return  # the server is still starting
             except Exception:  # noqa: BLE001 - a failed pop-up must never stop the menu
                 traceback.print_exc()
 
