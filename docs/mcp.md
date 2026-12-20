@@ -30,6 +30,10 @@ they share the web UI's jobs, so a sync started by Claude shows up in the UI.
   3. In Claude: Settings, Connectors, Add custom connector, with the https link from the same
      Settings box (`https://<computer>.<tailnet>.ts.net/mcp/<token>`).
 
+  If TrackDigger prints "Claude tools are off" with a `cryptography` / `dlopen` error, uv built it
+  on a conda Python. Reinstall it on uv's own Python:
+  `uv tool install --reinstall --python-preference only-managed --python 3.12 git+https://github.com/AlexRAtrio/trackdigger`
+
   Anyone with the link can use the tools while TrackDigger is open, so keep it private. Anything
   else that comes through a tunnel (the web UI, `/mcp` without the token) gets "Not found".
   `tailscale funnel reset` closes it again.

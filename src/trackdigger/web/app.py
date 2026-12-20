@@ -56,6 +56,7 @@ def create_app(
     app = FastAPI(
         title="TrackDigger", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan
     )
+    app.state.mcp_on = mcp_app is not None
     if mcp_app is not None:
         app.router.routes.extend(mcp_app.routes)  # /mcp, and /mcp/<token> for outside
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
@@ -662,7 +663,7 @@ def create_app(
             request,
             "settings.html",
             browsers=BROWSERS,
-            mcp_on=bool(token) and e.settings.mcp_in_ui,
+            mcp_on=bool(token) and app.state.mcp_on,
             mcp_local=f"{request.base_url}mcp",
             mcp_url=mcp_public_url(e.settings) if token else "",
             funnel=f"tailscale funnel --bg --set-path /mcp/{token} "
@@ -801,7 +802,7 @@ def serve(
     threading.Thread(target=_share_library, args=(settings,), daemon=True).start()
     url = f"http://{host}:{port}"
     print(f"TrackDigger is running at {url}  (Ctrl+C to stop)")
-    if with_mcp:
+    if app.state.mcp_on:
         print(f"Claude Code on this computer: http://127.0.0.1:{port}/mcp")
         print(f"Claude connector: {mcp_public_url(settings, port)}  (see docs/mcp.md)")
     if open_browser:
