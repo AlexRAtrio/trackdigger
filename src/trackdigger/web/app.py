@@ -23,6 +23,7 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 
 from .. import __version__, ai, artistpics, discovery, funnel, importer, library, replace, tidy
 from ..config import Settings, save_settings
@@ -629,7 +630,14 @@ def create_app(
         return RedirectResponse(f"{target}?saved=1", status_code=303)
 
     @app.post("/tidy/act")
-    def tidy_act(ids: Annotated[list[int], Form()] = (), action: Annotated[str, Form()] = ""):
+    async def tidy_act(request: Request):
+        # thousands of ticked proposals: lift the form parser's 1,000-field limit
+        form = await request.form(max_fields=100_000)
+        ids = [int(i) for i in form.getlist("ids") if str(i).isdigit()]
+        action = str(form.get("action") or "")
+        return await run_in_threadpool(_tidy_act, ids, action)
+
+    def _tidy_act(ids: list[int], action: str):
         e = eng()
         if not ids:
             return RedirectResponse("/tidy", status_code=303)

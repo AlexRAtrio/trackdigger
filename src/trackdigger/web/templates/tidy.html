@@ -35,10 +35,11 @@
   {% for kind, title in [("artist", "Same artist, different spelling"), ("fix", "Wrong name or title"), ("duplicate", "Duplicates (the others are deleted from the library)")] %}
     {% set items = proposals | selectattr("kind", "equalto", kind) | list %}
     {% if items %}
-    <h2>{{ title }} <span class="muted">· {{ items | length }}</span></h2>
+    <h2>{{ title }} <span class="muted">· {{ items | length }}</span>
+      <label class="muted" style="display:inline;font-size:.6em;margin-left:1rem"><input type="checkbox" onclick="document.querySelectorAll('input[name=ids][data-kind={{ kind }}]').forEach(c => c.checked = this.checked)"> tick these</label></h2>
     {% for p in items %}
     <label class="prop">
-      <input type="checkbox" name="ids" value="{{ p.id }}">
+      <input type="checkbox" name="ids" value="{{ p.id }}" data-kind="{{ kind }}">
       <div class="prop-body">
         {% if kind == "artist" %}
           <div class="chips">

@@ -265,3 +265,14 @@ def test_undoing_an_ai_fix_puts_the_old_name_back(settings, engine):
     t = engine.state.get(vid)
     assert t.artist == fix["before"]["artist"] and t.edited
     assert engine.state.ai_fixes(vid) == []
+
+
+def test_more_than_a_thousand_ticked_proposals_can_be_applied(engine, settings):
+    from fastapi.testclient import TestClient
+
+    from trackdigger.web.app import create_app
+
+    client = TestClient(create_app(settings, engine=engine))
+    ids = [("ids", str(i)) for i in range(1, 1500)] + [("action", "reject")]
+    r = client.post("/tidy/act", data=ids, follow_redirects=False)
+    assert r.status_code == 303
