@@ -131,6 +131,9 @@ REPO = "https://github.com/AlexRAtrio/trackdigger"
 UPDATE_LOG = Path.home() / "Library" / "Logs" / "TrackDigger-update.log"
 
 
+UPDATE_GRACE = 180  # seconds a running sync may go on before an update pauses it
+
+
 def installed_commit() -> str:
     """The git commit this install was built from (uv records it)."""
     from importlib.metadata import PackageNotFoundError, distribution
@@ -257,6 +260,8 @@ def run(app_program: str | None = None) -> int:
             self.shown: tuple | None = None
             self.told = 0.0
             self.restart = False
+            # look for an update soon after starting too, not only every 5 minutes
+            threading.Timer(30, self.update_now, kwargs={"quiet": True}).start()
             self.title = None
             self.status = rumps.MenuItem("Starting…")
             self.questions = rumps.MenuItem("Nothing to decide", callback=self.open_discover)
@@ -358,8 +363,11 @@ def run(app_program: str | None = None) -> int:
                     if not quiet:
                         notify("TrackDigger", "You have the newest version.")
                     return
-                # Installed only once nothing runs, with TrackDigger stopped: replacing its
-                # files under a running server broke pages ("discover.html not found").
+                # Installed with TrackDigger stopped: replacing its files under a running
+                # server broke pages ("discover.html not found"). A running sync gets a few
+                # minutes to finish, then is paused (its progress and queue are kept).
+                if not self.restart:
+                    self.update_found_at = time.monotonic()
                 self.restart = latest
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
@@ -375,7 +383,7 @@ def run(app_program: str | None = None) -> int:
             os.environ["TRACKDIGGER_RESTARTED"] = "1"  # no new browser tab for a restart
             os.execv(program, [program])  # start again (the new version, if it installed)
 
-        @rumps.timer(3600)  # installed only while nothing runs
+        @rumps.timer(300)  # look every 5 minutes
         def auto_update(self, _) -> None:
             self.update_now(quiet=True)
 
@@ -385,9 +393,15 @@ def run(app_program: str | None = None) -> int:
                 return
             try:
                 if _get("/discover/pending.json").get("busy"):
-                    return  # a sync or import is running: update when it has finished
+                    waited = time.monotonic() - getattr(self, "update_found_at", 0)
+                    if waited > UPDATE_GRACE and not getattr(self, "asked_stop", False):
+                        self.asked_stop = True  # stop at the next safe point, then update
+                        self.status.title = "Updating after this step…"
+                        _post("/job/stop", {})
+                    return
             except OSError:
                 pass
+            self.asked_stop = False
             latest, self.restart = self.restart, False
             self.status.title = "Updating…"
             threading.Thread(target=self._install_and_restart, args=(latest,), daemon=True).start()
