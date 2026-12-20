@@ -20,7 +20,7 @@
       <button type="button" id="zoom-fit" class="small">Fit</button>
       <span class="muted" id="count"></span>
     </p>
-    <p class="muted">Each coloured area is one song. Zoom in to place a cut precisely. Drag an area's edges to move a cut point, or click one to hear it. In the table, ⇥ sets a song's start and ⇤| its end to the playhead. Gaps between areas are dropped (talking, dead air). Nothing is cut until you press <b>Split into songs</b>.</p>
+    <p class="muted">Each coloured area is one song. Zoom in to place a cut precisely. Drag an area's edges to move a cut point, or click anywhere to move the playhead there (then press Play, or ▶ on a song). In the table, ⇥ sets a song's start and ⇤| its end to the playhead. Gaps between areas are dropped (talking, dead air). Nothing is cut until you press <b>Split into songs</b>.</p>
   </div>
 
   <h2>Songs</h2>
@@ -123,7 +123,12 @@
     const row = tbody.children[i];
     if (row) { row.querySelector('[data-k=start]').value = fmt(p.start); row.querySelector('[data-k=end]').value = fmt(p.end); }
   });
-  regions.on("region-clicked", (r, e) => { e.stopPropagation(); r.play(); });
+  // A click moves the playhead to that exact point (it keeps playing if it was playing).
+  regions.on("region-clicked", (r, e) => {
+    e.stopPropagation();
+    const box = ws.getWrapper().getBoundingClientRect();
+    ws.setTime(Math.min(ws.getDuration(), Math.max(0, (e.clientX - box.left) / box.width * ws.getDuration())));
+  });
 
   document.getElementById("cut-here").onclick = () => {
     const t = ws.getCurrentTime();
