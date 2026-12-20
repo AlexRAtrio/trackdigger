@@ -70,7 +70,7 @@ class PlayerConnection(private val context: Context) {
         val c = controller ?: return
         if (songs.isEmpty()) return
         val items = songs.map {
-            PlaybackService.item(it.id, library.uri(it), it.title, it.artistName, it.album)
+            PlaybackService.item(it.id, library.uri(it), it.title, it.artistName, it.album, it.genre)
         }
         c.shuffleModeEnabled = shuffled
         val first = if (shuffled) items.indices.random() else start
@@ -96,7 +96,7 @@ class PlayerConnection(private val context: Context) {
     fun playNext(library: Library, songs: List<Song>) {
         val c = controller ?: return
         val items = songs.map {
-            PlaybackService.item(it.id, library.uri(it), it.title, it.artistName, it.album)
+            PlaybackService.item(it.id, library.uri(it), it.title, it.artistName, it.album, it.genre)
         }
         if (c.mediaItemCount == 0) return play(library, songs)
         c.addMediaItems(c.currentMediaItemIndex + 1, items)
@@ -106,7 +106,7 @@ class PlayerConnection(private val context: Context) {
         val c = controller ?: return
         if (c.mediaItemCount == 0) return play(library, songs)
         c.addMediaItems(songs.map {
-            PlaybackService.item(it.id, library.uri(it), it.title, it.artistName, it.album)
+            PlaybackService.item(it.id, library.uri(it), it.title, it.artistName, it.album, it.genre)
         })
     }
 

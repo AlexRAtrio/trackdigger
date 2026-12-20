@@ -5,7 +5,8 @@
 <h1>{{ t.yt_title }}</h1>
 <p class="muted">
   {% if t.origin == "import" %}Imported from <code>{{ t.source_path }}</code>{% else %}<a href="{{ t.url }}" target="_blank" rel="noopener">YouTube</a> · {{ t.yt_channel or "" }}{% endif %} · {{ t.duration|mmss }} ·
-  status <b>{{ t.status }}</b>
+  status <b>{{ t.status }}</b> ·
+  genre {% if t.genre %}<b>{{ t.genre }}</b> <span title="set for this song">(this song)</span>{% elif artist_genre %}<b>{{ artist_genre }}</b> (from {{ t.artist }}){% else %}<b>none</b> (pick one under Details){% endif %}
   {% if t.confidence is not none %} · match {{ (t.confidence * 100)|int }}% from {{ t.match_source or "?" }}{% endif %}
 </p>
 {% if t.error %}<p class="error">{{ t.error }}</p>{% endif %}

@@ -117,6 +117,12 @@ fun NowPlaying(
                     style = MaterialTheme.typography.bodyMedium, color = TD.muted, textAlign = TextAlign.Center,
                     modifier = Modifier.clickable(enabled = artist != null) { artist?.let(onArtist) },
                 )
+                item?.mediaMetadata?.genre?.toString()?.let { g ->
+                    Text(
+                        "Genre · $g",
+                        style = MaterialTheme.typography.bodySmall, color = TD.muted, textAlign = TextAlign.Center,
+                    )
+                }
                 Seek(p)
                 Controls(p)
                 if (item != null) {

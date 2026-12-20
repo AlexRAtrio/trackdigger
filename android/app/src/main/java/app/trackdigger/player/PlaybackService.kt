@@ -267,7 +267,14 @@ class PlaybackService : MediaSessionService() {
 
         fun prefs(context: Context) = context.getSharedPreferences("player", Context.MODE_PRIVATE)
 
-        fun item(id: String, uri: android.net.Uri, title: String?, artist: String?, album: String?) =
+        fun item(
+            id: String,
+            uri: android.net.Uri,
+            title: String?,
+            artist: String?,
+            album: String?,
+            genre: String? = null,
+        ) =
             MediaItem.Builder()
                 .setMediaId(id)
                 .setUri(uri)
@@ -277,6 +284,7 @@ class PlaybackService : MediaSessionService() {
                         .setTitle(title)
                         .setArtist(artist)
                         .setAlbumTitle(album)
+                        .setGenre(genre)
                         .setIsPlayable(true)
                         .setIsBrowsable(false)
                         .build(),
