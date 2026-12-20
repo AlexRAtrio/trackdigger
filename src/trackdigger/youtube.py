@@ -226,15 +226,16 @@ def video_info(video_id: str, cookies: str | None = None) -> dict:
     return {k: info.get(k) for k in ("chapters", "description", "duration")}
 
 
-def fetch_comments(video_id: str, cookies: str | None = None, limit: int = 60) -> list[str]:
-    """The top comments of a video (people often post the track list there)."""
+def fetch_comments(video_id: str, cookies: str | None = None, limit: int = 400) -> list[str]:
+    """The top comments of a video and a few replies to each (people often post the track
+    list there, sometimes as a reply, and not always among the first few dozen)."""
     opts = {
         **_base_opts(cookies),
         "skip_download": True,
         "getcomments": True,
-        # max-comments, max-parents, max-replies, max-replies-per-thread: top-level comments only
+        # max-comments, max-parents, max-replies, max-replies-per-thread
         "extractor_args": {
-            "youtube": {"max_comments": [str(limit), "all", "0", "0"], "comment_sort": ["top"]}
+            "youtube": {"max_comments": [str(limit), "all", "100", "5"], "comment_sort": ["top"]}
         },
     }
     try:
