@@ -520,6 +520,14 @@ class Engine:
                         f"No chapters or timestamps in the description, and {len(comments)} "
                         "comments checked had no track list."
                     )
+        if parts:
+            from .titles import normalize
+
+            parts = mixsplit.fill_artist(parts, track.yt_title)
+            known = self.artist_names()  # "SCORPIONS" -> "Scorpions", as in your library
+            for p in parts:
+                if p.get("artist"):
+                    p["artist"] = known.get(normalize(p["artist"]), p["artist"])
         if not parts:
             silences = audio.detect_silence(src, noise_db=-40, min_len=1.0)
             parts, source = mixsplit.from_silence(silences, duration), "silence"

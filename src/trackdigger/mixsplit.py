@@ -29,6 +29,8 @@ def looks_like_mix(duration: float | None, chapters: list | None, min_minutes: f
 def split_label(label: str) -> tuple[str | None, str]:
     """ "03. Artist - Title" -> ("Artist", "Title"); a label with no artist gives (None, label)."""
     text = _LEAD_NUMBER.sub("", label.strip()).strip(_EDGE_PUNCT)
+    if text.count("(") > text.count(")"):
+        text += ")"  # "Song (original by X) - 1:02": the edge trim ate the bracket
     parsed = parse_title(text, None)
     artist = parsed.artist.strip() if parsed.artist else None
     return artist or None, (parsed.title or text).strip()
@@ -124,6 +126,18 @@ def propose(
         if len(got) > len(best):
             best = got
     return ("comments", best) if best else ("", [])
+
+
+def fill_artist(parts: list[dict], video_title: str) -> list[dict]:
+    """A concert or album ("Scorpions - Acoustica") whose list gives only song titles: the
+    songs are by the artist the video title names."""
+    named = [p for p in parts if p.get("title")]
+    if not named or any(p.get("artist") for p in named):
+        return parts
+    artist = parse_title(video_title, None).artist
+    if not artist:
+        return parts
+    return [{**p, "artist": artist} if p.get("title") else p for p in parts]
 
 
 def clean_parts(parts: list[dict], duration: float | None = None) -> list[dict]:
