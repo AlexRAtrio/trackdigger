@@ -136,3 +136,17 @@ def test_stop_watching_ends_the_questions(settings, engine):
     discovery.answer(engine, "batch", str(batch["id"]), "stop")
     discovery.scan(engine)
     assert discovery.pending(engine) == [] and pl.id
+
+
+def test_recent_page_says_where_songs_went(settings, engine):
+    from fastapi.testclient import TestClient
+
+    from trackdigger.web.app import create_app
+
+    engine.add_playlist("https://yt.test/list=A")
+    settings.auto_approve = 0.5
+    engine.run()
+    app = create_app(settings, engine=engine, with_mcp=False)
+    with TestClient(app) as c:
+        page = c.get("/discover/recent").text
+    assert "Just added" in page and ".mp3" not in page and "✅" in page

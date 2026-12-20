@@ -1,0 +1,18 @@
+<h2>Just added <span class="muted">· last 12 hours</span></h2>
+{% if rows %}
+<table class="recent">
+  <tr><th></th><th>Song</th><th>Where it went</th></tr>
+  {% for r in rows %}{% set t = r.t %}
+  <tr>
+    <td>{% if t.status == "written" %}✅{% elif t.status == "review" %}👀{% elif t.status == "failed" %}⚠️{% else %}⏳{% endif %}</td>
+    <td><a href="/track/{{ t.video_id }}">{{ t.artist or "?" }} – {{ t.title or t.yt_title }}</a></td>
+    <td>
+      {% if t.status == "written" %}<b>{{ r.where }}</b>{% if t.album %} <span class="muted">· album “{{ t.album }}”{% if t.year %} ({{ t.year }}){% endif %}</span>{% endif %}
+      {% elif t.status == "review" %}waiting in <a href="/review">Review</a> (not sure of the name yet)
+      {% elif t.status == "failed" %}failed: {{ t.error }}
+      {% else %}{{ t.status }}…{% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">Nothing yet.</p>{% endif %}

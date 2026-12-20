@@ -14,6 +14,7 @@ import signal
 import threading
 import time
 import webbrowser
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import quote
@@ -657,6 +658,21 @@ def create_app(
             watching=eng().settings.watch_youtube and bool(eng().settings.cookies_spec()),
         )
 
+    @app.get("/discover/recent", response_class=HTMLResponse)
+    def discover_recent(request: Request):
+        e = eng()
+        since = (datetime.now(UTC) - timedelta(hours=12)).isoformat(timespec="seconds")
+        rows = []
+        for t in e.state.recent_tracks(since):
+            where = None
+            if t.output_path:
+                try:
+                    where = str(Path(t.output_path).relative_to(e.library).parent)
+                except ValueError:
+                    where = t.output_path
+            rows.append({"t": t, "where": where})
+        return page(request, "_recent.html", rows=rows)
+
     @app.get("/discover/pending.json")
     def discover_pending():
         return {"questions": discovery.pending(eng()), "error": WATCH.get("error")}
@@ -900,11 +916,17 @@ def serve(
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     funnel_token = ""
     if app.state.mcp_on and settings.auto_funnel and settings.mcp_token:
-        if funnel.on(settings.mcp_token, port):
-            funnel_token = settings.mcp_token
-            print("Tailscale Funnel on for the Claude connector and the phone (off when you quit).")
-        else:
-            print("Tailscale Funnel not started (is Tailscale installed and signed in?).")
+        funnel_token = settings.mcp_token
+
+        def _funnel_on() -> None:  # tailscale can take seconds; don't hold up the web page
+            ok = funnel.on(settings.mcp_token, port)
+            print(
+                "Tailscale Funnel on for the Claude connector and the phone (off when you quit)."
+                if ok
+                else "Tailscale Funnel not started (is Tailscale installed and signed in?)."
+            )
+
+        threading.Thread(target=_funnel_on, daemon=True).start()
     # Closing the Terminal window sends SIGHUP: stop the same way as Ctrl+C, so the Funnel is
     # turned off below.
     if hasattr(signal, "SIGHUP"):

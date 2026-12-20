@@ -12,6 +12,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import traceback
 import urllib.parse
@@ -80,6 +81,54 @@ def remember(menubar: int, server: int | None) -> None:
     PIDS.write_text(json.dumps({"menubar": menubar, "server": server}))
 
 
+REPO = "https://github.com/AlexRAtrio/trackdigger"
+UPDATE_LOG = Path.home() / "Library" / "Logs" / "TrackDigger-update.log"
+
+
+def installed_commit() -> str:
+    """The git commit this install was built from (uv records it)."""
+    from importlib.metadata import PackageNotFoundError, distribution
+
+    try:
+        text = distribution("trackdigger").read_text("direct_url.json") or "{}"
+        return json.loads(text).get("vcs_info", {}).get("commit_id", "")
+    except (PackageNotFoundError, ValueError):
+        return ""
+
+
+def newer_version() -> str | None:
+    """The newest commit on GitHub if it is not the one installed, else None."""
+    r = subprocess.run(
+        ["git", "ls-remote", REPO, "HEAD"], capture_output=True, text=True, timeout=30, check=False
+    )
+    latest = (r.stdout.split() or [""])[0]
+    return latest if latest and latest != installed_commit() else None
+
+
+def install_update(latest: str) -> bool:
+    UPDATE_LOG.parent.mkdir(parents=True, exist_ok=True)
+    with open(UPDATE_LOG, "ab") as log:
+        r = subprocess.run(
+            [
+                "uv",
+                "tool",
+                "install",
+                "--reinstall",
+                "--refresh",
+                "--python-preference",
+                "only-managed",
+                "--python",
+                "3.12",
+                f"git+{REPO}",
+            ],
+            stdout=log,
+            stderr=log,
+            check=False,
+            timeout=900,
+        )
+    return r.returncode == 0
+
+
 def login_item_on() -> bool:
     return AGENT.exists()
 
@@ -112,6 +161,8 @@ def run(app_program: str | None = None) -> int:
             self.proc: subprocess.Popen | None = None
             self.opened = False
             self.shown: tuple | None = None
+            self.told = 0.0
+            self.restart = False
             self.title = "TD"
             self.status = rumps.MenuItem("Starting…")
             self.questions = rumps.MenuItem("Nothing to decide", callback=self.open_discover)
@@ -123,9 +174,11 @@ def run(app_program: str | None = None) -> int:
                 self.questions,
                 None,
                 self.login,
+                rumps.MenuItem("Check for updates", callback=self.update_now),
                 rumps.MenuItem("Quit TrackDigger", callback=self.quit),
             ]
             self.start_server()
+            self.update_now(quiet=True)  # look for a newer version right away, in the background
 
         # the server -------------------------------------------------------------------
         def start_server(self) -> None:
@@ -163,6 +216,39 @@ def run(app_program: str | None = None) -> int:
             item.state = not item.state
             set_login_item(bool(item.state), program)
 
+        def update_now(self, _=None, quiet: bool = False) -> None:
+            threading.Thread(target=self._update, args=(quiet,), daemon=True).start()
+
+        def _update(self, quiet: bool) -> None:
+            try:
+                latest = newer_version()
+                if latest is None:
+                    if not quiet:
+                        notify("TrackDigger", "You have the newest version.")
+                    return
+                notify("TrackDigger", "Updating to the newest version…")
+                if install_update(latest):
+                    self.restart = True
+                else:
+                    notify(
+                        "TrackDigger",
+                        "The update failed (see ~/Library/Logs/TrackDigger-update.log).",
+                    )
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+
+        @rumps.timer(6 * 3600)
+        def auto_update(self, _) -> None:
+            self.update_now(quiet=True)
+
+        @rumps.timer(2)
+        def restart_if_updated(self, _) -> None:
+            if self.restart:
+                self.restart = False
+                self.stop_server()
+                PIDS.unlink(missing_ok=True)
+                os.execv(program, [program])  # start the new version
+
         def quit(self, _=None) -> None:
             self.status.title = "Stopping…"
             self.stop_server()
@@ -199,14 +285,14 @@ def run(app_program: str | None = None) -> int:
                 if not questions:
                     self.shown = None
                     return
-                signature = tuple((q["kind"], q["id"]) for q in questions)
                 if len(questions) > 3:
-                    if signature != self.shown:
-                        self.shown = signature
+                    # Too many for dialogs. Tell you now and then; never open a browser tab.
+                    if time.time() - self.told > 2 * 3600:
+                        self.told = time.time()
                         notify(
-                            "TrackDigger", f"{len(questions)} questions waiting. Opening Discover."
+                            "TrackDigger",
+                            f"{len(questions)} questions waiting (menu bar > Discover).",
                         )
-                        self.open_discover()
                     return
                 for q in questions:
                     self.dialog(q)

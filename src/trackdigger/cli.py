@@ -238,20 +238,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 APP_EXEC = """#!/bin/zsh
-# TrackDigger.app: updates if there is a newer version, then runs TrackDigger in the menu bar.
+# TrackDigger.app: runs TrackDigger in the menu bar (it updates itself from there).
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 export TRACKDIGGER_APP="$0"
 cd "$HOME"
 mkdir -p "$HOME/Library/Logs"
-REPO=https://github.com/AlexRAtrio/trackdigger
-latest=$(git ls-remote "$REPO" HEAD 2>/dev/null | cut -f1)
-saved=$(cat "$HOME/.trackdigger-installed" 2>/dev/null)
-if [ -n "$latest" ] && [ "$latest" != "$saved" ]; then
-  if uv tool install --reinstall --refresh --python-preference only-managed --python 3.12 \\
-      "git+$REPO" >> "$HOME/Library/Logs/TrackDigger-update.log" 2>&1; then
-    echo "$latest" > "$HOME/.trackdigger-installed"
-  fi
-fi
 exec trackdigger menubar >> "$HOME/Library/Logs/TrackDigger.log" 2>&1
 """
 

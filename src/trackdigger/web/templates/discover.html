@@ -31,4 +31,5 @@
   <p class="muted">Nothing to decide right now.</p>
 {% endif %}
 {% include "_job.html" %}
+<div id="recent" hx-get="/discover/recent" hx-trigger="load, every 3s" hx-swap="innerHTML"></div>
 {% endblock %}

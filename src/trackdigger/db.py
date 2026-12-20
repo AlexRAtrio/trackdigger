@@ -508,6 +508,15 @@ class State:
         sql += " ORDER BY t.added_at, t.video_id"
         return [Track.from_row(r) for r in self._all(sql, args)]
 
+    def recent_tracks(self, since: str, limit: int = 60) -> list[Track]:
+        """Songs that changed since a time, newest first (for the "just added" list)."""
+        rows = self._all(
+            "SELECT * FROM tracks WHERE updated_at >= ? AND status NOT IN ('new', 'skipped') "
+            "ORDER BY updated_at DESC LIMIT ?",
+            (since, limit),
+        )
+        return [Track.from_row(r) for r in rows]
+
     def removed_from_playlists(self) -> list[Track]:
         """Tracks no longer in any playlist they were in (files are kept until the user decides)."""
         rows = self._all(
