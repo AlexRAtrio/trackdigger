@@ -1,17 +1,21 @@
-# Android signing key
+# Android signing keys
 
-Android only installs an update over an app if both APKs are signed with the same key. The
-key is not in the repository. GitHub Actions reads it from two repository secrets:
+Android only installs an update over an app if the new APK is signed by the same key, or by a
+key the old one has handed over to (APK Signature Scheme v3 key rotation). No key is in the
+repository. GitHub Actions reads them from four repository secrets:
 
-- `ANDROID_KEYSTORE_BASE64`: the keystore file, base64-encoded (one long line).
-- `ANDROID_KEYSTORE_PASSWORD`: its password (also the key password). The key alias is `trackdigger`.
+- `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`: the ORIGINAL key (alias `trackdigger`),
+  base64-encoded, and its password (also the key password).
+- `ANDROID_KEYSTORE_V2_BASE64`, `ANDROID_KEYSTORE_V2_PASSWORD`: the NEW key (alias `trackdigger`).
 
-Add them under Settings, Secrets and variables, Actions, New repository secret. The Android
-workflow stops with a clear error if the first one is missing.
+Add them under Settings, Secrets and variables, Actions, New repository secret.
 
-Local builds without those variables are signed with the Android debug key, so they will not
-install over a release APK (uninstall first).
+The workflow builds an unsigned APK, then uses `apksigner rotate` to make the original key hand
+over to the new one, with `--set-rollback false`: once a phone has installed a rotated APK, an
+APK signed only with the original key can no longer update it. The APK is signed with both
+(`--lineage`, `--rotation-min-sdk-version 28`), so phones with an older install update normally.
 
-To make a new key (this breaks updates over existing installs):
-`keytool -genkeypair -v -keystore trackdigger.p12 -storetype PKCS12 -alias trackdigger -keyalg RSA -keysize 4096 -validity 36500`,
-then `base64 -w0 trackdigger.p12` for the secret.
+Why: the original key was once committed to the private repository with a weak password.
+
+Local builds without the `TRACKDIGGER_KEYSTORE` / `TRACKDIGGER_KEYSTORE_PASSWORD` variables are
+signed with the Android debug key, so they will not install over a release APK (uninstall first).

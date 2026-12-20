@@ -22,20 +22,37 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Signing key
+      - name: Build (unsigned)
+        run: ./gradlew --no-daemon assembleRelease
+      - name: Sign with the rotated key
         env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          OLD_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          OLD_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          NEW_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_V2_BASE64 }}
+          NEW_PASS: ${{ secrets.ANDROID_KEYSTORE_V2_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Add the ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD secrets (docs/android-signing.md)"
+          if [ -z "$OLD_KEYSTORE" ] || [ -z "$NEW_KEYSTORE" ]; then
+            echo "::error::Signing secrets are missing (docs/android-signing.md)"
             exit 1
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/trackdigger.p12"
-          echo "TRACKDIGGER_KEYSTORE=$RUNNER_TEMP/trackdigger.p12" >> "$GITHUB_ENV"
-      - name: Build
-        env:
-          TRACKDIGGER_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: ./gradlew --no-daemon assembleRelease
+          k="$RUNNER_TEMP"
+          echo "$OLD_KEYSTORE" | base64 -d > "$k/old.p12"
+          echo "$NEW_KEYSTORE" | base64 -d > "$k/new.p12"
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          # The new key takes over from the old one. The old key may no longer sign updates
+          # for phones that installed a rotated APK (rollback false).
+          "$bt/apksigner" rotate --out "$k/lineage" \
+            --old-signer --ks "$k/old.p12" --ks-pass env:OLD_PASS --ks-key-alias trackdigger \
+            --set-rollback false \
+            --new-signer --ks "$k/new.p12" --ks-pass env:NEW_PASS --ks-key-alias trackdigger
+          "$bt/zipalign" -p -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$k/aligned.apk"
+          "$bt/apksigner" sign \
+            --ks "$k/old.p12" --ks-pass env:OLD_PASS --ks-key-alias trackdigger \
+            --next-signer --ks "$k/new.p12" --ks-pass env:NEW_PASS --ks-key-alias trackdigger \
+            --lineage "$k/lineage" --rotation-min-sdk-version 28 \
+            --out app/build/outputs/apk/release/app-release.apk "$k/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+          rm -f "$k"/*.p12
       - name: Name the APK
         id: apk
         run: |
