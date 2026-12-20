@@ -74,3 +74,14 @@ def test_combined_artist_names_are_looked_up_by_part():
         "Fito",
     ]
     assert _candidates("Dire Straits") == ["Dire Straits"]
+
+
+def test_launcher_is_made_executable(tmp_path):
+    import os
+
+    from trackdigger import cli
+
+    assert cli.main(["launcher", "--folder", str(tmp_path)]) == 0
+    f = tmp_path / "TrackDigger.command"
+    assert f.read_text().startswith("#!/bin/zsh") and "exec trackdigger" in f.read_text()
+    assert os.access(f, os.X_OK)

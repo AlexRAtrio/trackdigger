@@ -1,0 +1,15 @@
+# Starting TrackDigger on the Mac
+
+Run once in a terminal:
+
+    trackdigger launcher
+
+It puts **TrackDigger.command** on your Desktop. From then on, double-click it:
+
+- It checks GitHub for a newer version and installs it first (only when something changed).
+- It starts TrackDigger, the Claude tools and the phone link, and turns the Tailscale Funnel
+  for the secret `/mcp/<token>` path on. Needs Tailscale installed and signed in.
+- To stop everything, press Ctrl+C or close the window. The Funnel is turned off again.
+
+The first time, macOS may refuse to open it: right-click it and choose Open.
+Turn the automatic Funnel off with `trackdigger config` (`auto_funnel = false`).

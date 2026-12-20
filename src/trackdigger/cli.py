@@ -6,6 +6,7 @@ import argparse
 import logging
 import shutil
 import sys
+from pathlib import Path
 
 from . import __version__
 from .config import Settings, config_path, load_settings, save_settings
@@ -183,6 +184,12 @@ def build_parser() -> argparse.ArgumentParser:
     ui.add_argument("--no-mcp", action="store_true", help="don't serve the Claude tools at /mcp")
     ui.set_defaults(func=cmd_ui)
 
+    lc = sub.add_parser(
+        "launcher", help="put a double-clickable TrackDigger.command on your Desktop (Mac)"
+    )
+    lc.add_argument("--folder", default=None, help="where to put it (default: the Desktop)")
+    lc.set_defaults(func=cmd_launcher)
+
     mcp = sub.add_parser("mcp", help="run the MCP server so Claude can look after the library")
     mcp.add_argument("--read-only", action="store_true", help="only the tools that read")
     mcp.add_argument(
@@ -224,6 +231,40 @@ def build_parser() -> argparse.ArgumentParser:
     doc = sub.add_parser("doctor", help="check that ffmpeg, Deno and yt-dlp are installed")
     doc.set_defaults(func=cmd_doctor)
     return p
+
+
+LAUNCHER = """#!/bin/zsh
+# TrackDigger: double-click to start. Quit TrackDigger (or close this window) to stop everything.
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+cd "$HOME"
+REPO=https://github.com/AlexRAtrio/trackdigger
+latest=$(git ls-remote "$REPO" HEAD 2>/dev/null | cut -f1)
+saved=$(cat "$HOME/.trackdigger-installed" 2>/dev/null)
+if [ -n "$latest" ] && [ "$latest" != "$saved" ]; then
+  echo "Updating TrackDigger..."
+  if uv tool install --reinstall --refresh --python-preference only-managed --python 3.12 \
+      "git+$REPO" >/dev/null 2>&1; then
+    echo "$latest" > "$HOME/.trackdigger-installed"
+  else
+    echo "(update skipped)"
+  fi
+fi
+exec trackdigger
+"""
+
+
+def cmd_launcher(args, settings) -> int:
+    import os
+    import stat
+
+    folder = Path(args.folder).expanduser() if args.folder else Path.home() / "Desktop"
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = folder / "TrackDigger.command"
+    dest.write_text(LAUNCHER, encoding="utf-8")
+    os.chmod(dest, dest.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    print(f"Made {dest}. Double-click it to start TrackDigger; quit or close its window to stop.")
+    print("The first time, macOS may say it can't verify it: right-click it, choose Open.")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:

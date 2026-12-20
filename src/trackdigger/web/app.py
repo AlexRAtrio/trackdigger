@@ -8,7 +8,9 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import os
 import secrets
+import signal
 import threading
 import webbrowser
 from pathlib import Path
@@ -20,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .. import __version__, ai, artistpics, importer, library, tidy
+from .. import __version__, ai, artistpics, funnel, importer, library, tidy
 from ..config import Settings, save_settings
 from ..phonesync import (
     Status,
@@ -852,8 +854,24 @@ def serve(
         print(f"Claude connector: {mcp_public_url(settings, port)}  (see docs/mcp.md)")
     if open_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
-    # Claude keeps a stream open to /mcp; without a time limit Ctrl+C would wait for it forever.
-    uvicorn.run(app, host=host, port=port, log_level="warning", timeout_graceful_shutdown=2)
+    funnel_token = ""
+    if app.state.mcp_on and settings.auto_funnel and settings.mcp_token:
+        if funnel.on(settings.mcp_token, port):
+            funnel_token = settings.mcp_token
+            print("Tailscale Funnel on for the Claude connector and the phone (off when you quit).")
+        else:
+            print("Tailscale Funnel not started (is Tailscale installed and signed in?).")
+    # Closing the Terminal window sends SIGHUP: stop the same way as Ctrl+C, so the Funnel is
+    # turned off below.
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, lambda *_: os.kill(os.getpid(), signal.SIGINT))
+    try:
+        # Claude keeps a stream open to /mcp; without a time limit Ctrl+C would wait forever.
+        uvicorn.run(app, host=host, port=port, log_level="warning", timeout_graceful_shutdown=2)
+    finally:
+        if funnel_token:
+            funnel.off(funnel_token)
+            print("Tailscale Funnel off. TrackDigger stopped.")
 
 
 def _keep_phone_index(engine: Engine, every: float = 15.0) -> None:
