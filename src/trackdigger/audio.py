@@ -93,11 +93,27 @@ def merge_cuts(cuts: Cuts, total: float | None = None, min_len: float = 0.05) ->
 
 
 def cut_filter(cuts: Cuts) -> str | None:
-    """An ffmpeg audio filter that drops the given ranges, or None if there is nothing to cut."""
+    """An ffmpeg filter graph (for -filter_complex, output [out]) that keeps everything except
+    the given ranges, or None if there is nothing to cut. Each kept part is trimmed exactly
+    with atrim and the parts are joined with concat, which works the same in every ffmpeg
+    version (aselect on frame times stopped cutting in ffmpeg 8)."""
     if not cuts:
         return None
-    drop = "+".join(f"between(t\\,{a}\\,{b})" for a, b in cuts)
-    return f"aselect='not({drop})',asetpts=N/SR/TB"
+    keep: list[tuple[float, float | None]] = []
+    start = 0.0
+    for a, b in cuts:
+        if a > start:
+            keep.append((start, a))
+        start = max(start, b)
+    keep.append((start, None))  # the rest, to the end
+    parts = []
+    for i, (a, b) in enumerate(keep):
+        trim = f"start={a}" + (f":end={b}" if b is not None else "")
+        parts.append(f"[s{i}]atrim={trim},asetpts=PTS-STARTPTS[k{i}]")
+    n = len(keep)
+    split = f"[0:a]asplit={n}" + "".join(f"[s{i}]" for i in range(n)) if n > 1 else "[0:a]anull[s0]"
+    join = "".join(f"[k{i}]" for i in range(n)) + f"concat=n={n}:v=0:a=1[out]"
+    return ";".join([split, *parts, join])
 
 
 def render_mp3(
@@ -126,7 +142,7 @@ def render_mp3(
     ]
     flt = cut_filter(merge_cuts(cuts or []))
     if flt:
-        args += ["-af", flt]
+        args += ["-filter_complex", flt, "-map", "[out]"]
     args += ["-codec:a", "libmp3lame", "-q:a", str(quality), str(tmp)]
     proc = _run(args)
     if proc.returncode != 0:
