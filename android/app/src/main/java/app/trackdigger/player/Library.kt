@@ -117,6 +117,21 @@ class Library(val index: LibraryIndex, private val tree: Uri) {
         return search(query)
     }
 
+    /** This artist's songs, then every artist after it in the list, so playing carries on. */
+    fun fromArtist(name: String): List<Song> {
+        val i = artists.indexOfFirst { it.name == name }
+        return if (i < 0) emptyList() else artists.drop(i).flatMap { it.allSongs }
+    }
+
+    /** This album, the artist's later albums and songs, then the following artists. */
+    fun fromAlbum(key: String): List<Song> {
+        val al = album(key) ?: return emptyList()
+        val i = artists.indexOfFirst { it.name == al.artist }
+        if (i < 0) return al.songs
+        val rest = artists[i].allSongs.dropWhile { it.id != al.songs.first().id }
+        return rest + artists.drop(i + 1).flatMap { it.allSongs }
+    }
+
     /** A playlist of your own, as songs, in its order. */
     fun expand(p: OwnPlaylist): List<Song> = p.entries.flatMap { e ->
         when (e.kind) {

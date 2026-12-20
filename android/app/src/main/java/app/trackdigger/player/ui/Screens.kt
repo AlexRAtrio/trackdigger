@@ -61,12 +61,19 @@ class Nav(
 )
 
 @Composable
-fun SongList(nav: Nav, songs: List<Song>, header: @Composable () -> Unit = {}, numbered: Boolean = false) {
+fun SongList(
+    nav: Nav,
+    songs: List<Song>,
+    header: @Composable () -> Unit = {},
+    numbered: Boolean = false,
+    /** Play from song i with a longer queue (carry on into the next album or artist). */
+    playFrom: ((Int) -> Unit)? = null,
+) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding) {
         item { header() }
         itemsIndexed(songs, key = { i, s -> "$i:${s.id}" }) { i, s ->
             SongRow(
-                nav.library, s, onClick = { nav.play(songs, i, false) }, actions = nav.actions,
+                nav.library, s, onClick = { if (playFrom != null) playFrom(i) else nav.play(songs, i, false) }, actions = nav.actions,
                 showCover = !numbered, number = if (numbered) (s.track ?: (i + 1)) else null,
                 playing = s.id == nav.playingId,
             )
@@ -196,7 +203,9 @@ fun SearchTab(nav: Nav) {
 @Composable
 fun ArtistScreen(nav: Nav, name: String) {
     val a = nav.library.artist(name) ?: return
-    SongList(nav, a.loose, header = {
+    val queue = remember(a.name) { nav.library.fromArtist(a.name) }
+    val offset = a.albums.sumOf { it.songs.size }
+    SongList(nav, a.loose, playFrom = { i -> nav.play(queue, offset + i, false) }, header = {
         Column(Modifier.padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 Cover("artist:" + a.name, nav.library.artistImage(a.name), 200.dp, px = 600, round = true, label = a.name)
@@ -205,7 +214,7 @@ fun ArtistScreen(nav: Nav, name: String) {
             Text(a.name, style = MaterialTheme.typography.headlineMedium)
             Text("${a.count} songs", style = MaterialTheme.typography.bodySmall)
             PlayShuffle(
-                { nav.play(a.allSongs, 0, false) }, { nav.play(a.allSongs, 0, true) },
+                { nav.play(queue, 0, false) }, { nav.play(a.allSongs, 0, true) },
                 { nav.addTo(listOf(PlaylistEntry("artist", a.name))) },
             )
             a.albums.forEach { al ->
@@ -232,7 +241,8 @@ fun ArtistScreen(nav: Nav, name: String) {
 @Composable
 fun AlbumScreen(nav: Nav, key: String) {
     val al = nav.library.album(key) ?: return
-    SongList(nav, al.songs, numbered = true, header = {
+    val queue = remember(al.key) { nav.library.fromAlbum(al.key) }
+    SongList(nav, al.songs, numbered = true, playFrom = { i -> nav.play(queue, i, false) }, header = {
         Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Cover(al.key, nav.library.uri(al.songs.first()), 240.dp, radius = 18.dp, px = 720)
             Spacer(Modifier.height(10.dp))
@@ -243,7 +253,7 @@ fun AlbumScreen(nav: Nav, key: String) {
                 modifier = Modifier.clickable { nav.openArtist(al.artist) },
             )
             PlayShuffle(
-                { nav.play(al.songs, 0, false) }, { nav.play(al.songs, 0, true) },
+                { nav.play(queue, 0, false) }, { nav.play(al.songs, 0, true) },
                 { nav.addTo(listOf(PlaylistEntry("album", al.key))) },
             )
         }
