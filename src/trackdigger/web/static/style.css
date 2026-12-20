@@ -129,3 +129,148 @@ footer { text-align: center; color: var(--muted); font-size: .75rem; padding: 2r
 .prop .song{display:flex;flex-wrap:wrap;gap:.2rem 1.4rem;margin-bottom:.5rem;padding-bottom:.5rem;border-bottom:1px solid rgba(255,255,255,.08)}
 .prop .song .part{display:flex;flex-direction:column;min-width:0}
 .prop .song .fld{min-width:0}
+
+/* ---- Glass theme (0.14.0) ------------------------------------------------------------------
+   Frosted translucent panels over a slowly drifting colour field. Everything above keeps working;
+   this block only restyles it. */
+:root {
+  color-scheme: dark;
+  --bg: #0a0c1f;
+  --panel: rgba(255, 255, 255, 0.055);
+  --panel-2: rgba(255, 255, 255, 0.09);
+  --glass-line: rgba(255, 255, 255, 0.13);
+  --glass-hi: rgba(255, 255, 255, 0.16);
+  --radius: 16px;
+  --glow: 0 0 0 1px rgba(255, 255, 255, 0.04), 0 12px 34px rgba(3, 4, 20, 0.45);
+}
+body {
+  min-height: 100vh;
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(60rem 38rem at 8% -8%, rgba(124, 58, 237, 0.55), transparent 60%),
+    radial-gradient(52rem 34rem at 96% 4%, rgba(34, 211, 238, 0.34), transparent 62%),
+    radial-gradient(54rem 40rem at 78% 108%, rgba(236, 72, 153, 0.34), transparent 60%),
+    radial-gradient(44rem 30rem at -6% 92%, rgba(251, 191, 36, 0.16), transparent 62%),
+    radial-gradient(40rem 30rem at 48% 50%, rgba(52, 211, 153, 0.07), transparent 64%);
+  background-attachment: fixed;
+  background-size: 130% 130%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body { animation: drift 38s ease-in-out infinite alternate; }
+  @keyframes drift {
+    from { background-position: 0% 0%, 100% 0%, 100% 100%, 0% 100%, 50% 50%; }
+    to { background-position: 14% 10%, 86% 12%, 88% 92%, 10% 86%, 40% 60%; }
+  }
+}
+::selection { background: rgba(236, 72, 153, 0.45); }
+* { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.22) transparent; }
+
+/* floating glass bar */
+header {
+  position: sticky; top: .75rem; z-index: 20;
+  max-width: 1100px; margin: .75rem auto 0; padding: .55rem .9rem;
+  border: 1px solid var(--glass-line); border-radius: 999px;
+  background: rgba(14, 16, 44, 0.55);
+  box-shadow: inset 0 1px 0 var(--glass-hi), var(--glow);
+}
+header img { width: 36px; border-radius: 10px; }
+header .brand { letter-spacing: .16em; font-size: .95rem; }
+header .brand span { background: linear-gradient(90deg, var(--cyan), var(--pink)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+header nav { gap: .15rem; }
+header nav a { padding: .35rem .8rem; border-radius: 999px; color: var(--muted); transition: background .15s, color .15s; }
+header nav a:hover { background: rgba(255, 255, 255, .08); color: var(--text); }
+header nav a.active { color: #fff; background: linear-gradient(135deg, rgba(124, 58, 237, .55), rgba(236, 72, 153, .45)); box-shadow: inset 0 1px 0 var(--glass-hi), 0 0 18px rgba(168, 85, 247, .35); }
+.badge { background: linear-gradient(135deg, var(--pink), #f97316); box-shadow: 0 0 10px rgba(236, 72, 153, .6); }
+main { padding-top: 1.6rem; }
+h1 { font-size: 1.6rem; letter-spacing: -.01em; }
+h2 { color: rgba(233, 231, 255, .6); font-size: .78rem; letter-spacing: .16em; }
+
+/* frosted surfaces */
+.panel, .album-card, .lib-artists, .stat, .prop, .notice, .player {
+  background: var(--panel);
+  border: 1px solid var(--glass-line);
+  box-shadow: inset 0 1px 0 var(--glass-hi), var(--glow);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+}
+.panel { border-radius: var(--radius); padding: 1.1rem 1.3rem; }
+.notice { border-left: 3px solid var(--amber); border-radius: 12px; background: rgba(251, 191, 36, .09); }
+.stat { border-radius: 14px; }
+.log, #wave { background: rgba(4, 5, 18, .55); border: 1px solid rgba(255, 255, 255, .08); border-radius: 12px; }
+.cover, .thumb, .album-card img { background: rgba(255, 255, 255, .07); }
+.cover { border-radius: 14px; box-shadow: 0 10px 28px rgba(0, 0, 0, .45); }
+.qr svg { background: #fff; border-radius: 14px; }
+
+/* fields */
+input, select, textarea {
+  background: rgba(4, 5, 22, .38); border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 10px; padding: .5rem .75rem; color: var(--text);
+  transition: border-color .15s, box-shadow .15s, background .15s;
+}
+input:hover, select:hover { border-color: rgba(255, 255, 255, .26); }
+input:focus, select:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(34, 211, 238, .22); background: rgba(4, 5, 22, .55); }
+select option { background: #15183a; color: var(--text); }
+input[type=checkbox], input[type=range] { accent-color: var(--pink); }
+label { letter-spacing: .02em; }
+
+/* buttons: frosted pills with a gradient rim on hover */
+button, .btn {
+  position: relative; border-radius: 999px; padding: .5rem 1.05rem;
+  color: var(--text); border: 1px solid var(--glass-line);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, .05));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 4px 14px rgba(3, 4, 20, .3);
+  transition: transform .12s ease, box-shadow .15s, border-color .15s, background .15s;
+}
+button:hover, .btn:hover {
+  transform: translateY(-1px); border-color: rgba(34, 211, 238, .75);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 0 0 3px rgba(34, 211, 238, .14), 0 8px 20px rgba(3, 4, 20, .4);
+}
+button:active, .btn:active { transform: translateY(0) scale(.98); }
+button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+button:focus-visible, .btn:focus-visible, a:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.primary {
+  border-color: rgba(255, 255, 255, .28); color: #fff; font-weight: 700; letter-spacing: .01em;
+  background: linear-gradient(135deg, #ec4899 0%, #a855f7 55%, #6366f1 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 8px 24px rgba(168, 85, 247, .45);
+  overflow: hidden;
+}
+.primary::after {  /* a soft sheen that sweeps across on hover */
+  content: ""; position: absolute; inset: 0; transform: translateX(-120%);
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .35) 50%, transparent 70%);
+  transition: transform .55s ease; pointer-events: none;
+}
+.primary:hover::after { transform: translateX(120%); }
+.primary:hover { filter: none; border-color: rgba(255, 255, 255, .55); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 0 0 3px rgba(236, 72, 153, .22), 0 12px 30px rgba(168, 85, 247, .55); }
+.danger { color: #ffb4ab; background: linear-gradient(180deg, rgba(248, 113, 113, .22), rgba(248, 113, 113, .08)); border-color: rgba(248, 113, 113, .4); }
+.danger:hover { border-color: var(--red); box-shadow: 0 0 0 3px rgba(248, 113, 113, .18), 0 8px 20px rgba(3, 4, 20, .4); }
+.small { padding: .22rem .7rem; font-size: .8rem; }
+.seg button { border-radius: 0; box-shadow: none; }
+.seg button:first-child { border-radius: 999px 0 0 999px; }
+.seg button:last-child { border-radius: 0 999px 999px 0; }
+.seg button.on { background: linear-gradient(135deg, rgba(124, 58, 237, .8), rgba(99, 102, 241, .7)); border-color: rgba(255, 255, 255, .3); color: #fff; }
+
+/* tables and lists */
+th, td { border-bottom: 1px solid rgba(255, 255, 255, .07); }
+th { letter-spacing: .1em; font-size: .72rem; }
+tbody tr:hover td, .lib-table tr:hover td { background: rgba(255, 255, 255, .04); }
+.lib-table tr.playing td { background: linear-gradient(90deg, rgba(124, 58, 237, .28), rgba(34, 211, 238, .10)); }
+.lib-artists a { border-radius: 10px; transition: background .12s; }
+.lib-artists a:hover { background: rgba(255, 255, 255, .08); }
+.lib-artists a.active { background: linear-gradient(135deg, rgba(124, 58, 237, .45), rgba(236, 72, 153, .3)); color: #fff; }
+.album-card { border-radius: 16px; transition: transform .18s ease, box-shadow .18s; }
+.album-card:hover { outline: none; transform: translateY(-4px); box-shadow: inset 0 1px 0 var(--glass-hi), 0 18px 40px rgba(3, 4, 20, .55), 0 0 0 1px rgba(34, 211, 238, .5); }
+.album-card img { border-radius: 11px; }
+.player { bottom: .75rem; border-radius: 999px; padding: .5rem 1.1rem; border-top: 1px solid var(--glass-line); margin-top: 1.2rem; background: rgba(14, 16, 44, .6); }
+.player img { border-radius: 50%; }
+
+/* Tidy proposals */
+.prop { border-radius: 14px; }
+.prop:hover { border-color: rgba(34, 211, 238, .45); background: rgba(255, 255, 255, .08); }
+footer { opacity: .7; }
+
+/* without backdrop-filter support, keep the panels readable */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .panel, .album-card, .lib-artists, .stat, .prop, .notice, .player { background: rgba(22, 26, 58, .92); }
+  header { background: rgba(14, 16, 44, .95); }
+}
+.fields select { width: 100%; }
