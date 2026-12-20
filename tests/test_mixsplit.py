@@ -160,3 +160,14 @@ def test_nameless_parts_get_names_from_a_web_tracklist_only_if_the_count_matches
     three[0]["artist"] = three[0]["title"] = None
     hint = engine._name_from_web(t, [dict(p, artist=None, title="") for p in three])
     assert "2 songs but there are 3 parts" in hint
+
+
+def test_bare_no_browser_flag_means_the_ui_command(monkeypatch):
+    from trackdigger import cli
+
+    seen = {}
+    monkeypatch.setattr(cli, "load_settings", lambda: object())
+    monkeypatch.setattr(
+        cli, "serve", lambda s, host, port, open_browser: seen.update(b=open_browser)
+    )
+    assert cli.main(["--no-browser"]) == 0 and seen == {"b": False}

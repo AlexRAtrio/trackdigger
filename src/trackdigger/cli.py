@@ -197,13 +197,16 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0].split("=")[0] in ("--no-browser", "--host", "--port"):
+        argv.insert(0, "ui")  # `trackdigger --no-browser` means `trackdigger ui --no-browser`
     args = parser.parse_args(argv)
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.WARNING,
         format="%(levelname)s %(name)s: %(message)s",
     )
     if not args.command:
-        args = parser.parse_args(["ui", *(argv or sys.argv[1:])])
+        args = parser.parse_args(["ui", *argv])
     return args.func(args, load_settings())
 
 

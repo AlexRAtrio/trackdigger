@@ -15,9 +15,12 @@
       <button type="button" id="play">▶ Play</button>
       <button type="button" id="cut-here" title="Start a new song at the playhead">Cut at playhead</button>
       <span class="grow"></span>
+      <label style="display:inline" title="Zoom the waveform (scroll sideways when zoomed)">Zoom
+        <input type="range" id="zoom" min="0" max="100" value="0" style="width:11rem;vertical-align:middle"></label>
+      <button type="button" id="zoom-fit" class="small">Fit</button>
       <span class="muted" id="count"></span>
     </p>
-    <p class="muted">Each coloured area is one song. Drag an area's edges to move a cut point, or click one to hear it. Gaps between areas are dropped (talking, dead air). Nothing is cut until you press <b>Split into songs</b>.</p>
+    <p class="muted">Each coloured area is one song. Zoom in to place a cut precisely. Drag an area's edges to move a cut point, or click one to hear it. In the table, ⇥ sets a song's start and ⇤| its end to the playhead. Gaps between areas are dropped (talking, dead air). Nothing is cut until you press <b>Split into songs</b>.</p>
   </div>
 
   <h2>Songs</h2>
@@ -49,6 +52,7 @@
   const ws = WaveSurfer.create({
     container: "#wave", height: 120, waveColor: "#7c3aed", progressColor: "#22d3ee",
     cursorColor: "#fbbf24", url: "/audio/{{ t.video_id }}", normalize: true,
+    autoScroll: true, autoCenter: false,
   });
   const regions = ws.registerPlugin(WaveSurfer.Regions.create());
   const tbody = document.querySelector("#parts-table tbody");
@@ -72,6 +76,9 @@
         <td><input data-k="artist" placeholder="artist"></td>
         <td><input data-k="title" placeholder="title (empty: name it in Review)"></td>
         <td class="row"><button type="button" class="small" data-a="play">▶</button>
+          <button type="button" class="small" data-a="start" title="Start this song at the playhead">⇥</button>
+          <button type="button" class="small" data-a="end" title="End this song at the playhead">⇤|</button>
+          <button type="button" class="small" data-a="zoom" title="Zoom in on this song">🔍</button>
           <button type="button" class="small" data-a="merge" title="Join with the previous song">⇤</button>
           <button type="button" class="small danger" data-a="drop" title="Drop this part of the audio">✕</button></td>`;
       tr.querySelector('[data-k=artist]').value = p.artist || "";
@@ -84,9 +91,11 @@
       tr.addEventListener("click", e => {
         const a = e.target.dataset.a; if (!a) return;
         if (a === "play") { ws.setTime(p.start); ws.play(); }
+        if (a === "start" || a === "end") { p[a] = +ws.getCurrentTime().toFixed(2); render(); }
+        if (a === "zoom") zoomTo(p.start, p.end);
         if (a === "drop") parts.splice(i, 1);
         if (a === "merge" && i > 0) { parts[i - 1].end = p.end; parts.splice(i, 1); }
-        if (a !== "play") render();
+        if (a === "drop" || a === "merge") render();
       });
       tbody.appendChild(tr);
     });
@@ -94,6 +103,18 @@
   }
   function render() { drawRegions(); drawTable(); }
 
+  // Zoom: the slider runs 0 (whole mix) to 100 (600 px per second).
+  const zoom = document.getElementById("zoom");
+  const pxFor = v => v <= 0 ? 0 : Math.round(Math.exp(v / 100 * Math.log(600)));
+  const vFor = px => px <= 1 ? 1 : Math.round(Math.log(px) / Math.log(600) * 100);
+  zoom.addEventListener("input", () => { ws.zoom(pxFor(+zoom.value)); });
+  document.getElementById("zoom-fit").onclick = () => { zoom.value = 0; ws.zoom(0); };
+  function zoomTo(a, b) {
+    const width = document.getElementById("wave").clientWidth;
+    const px = Math.max(1, Math.min(600, Math.floor(width / Math.max(b - a, 1) * 0.9)));
+    zoom.value = vFor(px); ws.zoom(px);
+    ws.setScrollTime(Math.max(0, a - (b - a) * 0.05));
+  }
   ws.on("decode", render);
   regions.on("region-updated", r => {
     if (syncing) return;
