@@ -160,6 +160,8 @@ def run(app_program: str | None = None) -> int:
             super().__init__("TrackDigger", icon=str(ICON), template=False, quit_button=None)
             self.proc: subprocess.Popen | None = None
             self.opened = False
+            self.checked_item = False
+            self.started = time.time()
             self.shown: tuple | None = None
             self.told = 0.0
             self.restart = False
@@ -255,16 +257,38 @@ def run(app_program: str | None = None) -> int:
             PIDS.unlink(missing_ok=True)
             rumps.quit_application()
 
+        def check_item(self) -> None:
+            """Make sure the menu-bar item is switched on, and write where it is to the log."""
+            if self.checked_item:
+                return
+            self.checked_item = True
+            try:
+                item = self._nsapp.nsstatusitem
+                item.setVisible_(True)  # macOS remembers an item you dragged out of the bar
+                window = item.button().window()
+                print(
+                    f"menu-bar item: visible={item.isVisible()} window_visible={window.isVisible()} "
+                    f"frame={window.frame()}",
+                    flush=True,
+                )
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+            notify("TrackDigger", "Running. Look for \u201cTD\u201d in the menu bar.")
+
         # polling ------------------------------------------------------------------------
         @rumps.timer(3)
         def refresh(self, _) -> None:
+            self.check_item()
             if self.proc and self.proc.poll() is not None:
                 self.status.title = "Stopped unexpectedly. See ~/Library/Logs/TrackDigger.log"
                 return
             try:
                 data = _get("/discover/pending.json")
             except OSError:
-                self.status.title = "Starting…"
+                waited = int(time.time() - self.started)
+                self.status.title = "Starting…" if waited < 60 else "The server is not answering"
+                if waited == 60 or (waited > 60 and waited % 300 < 3):
+                    print(f"server not answering after {waited}s", flush=True)
                 return
             n = len(data["questions"])
             self.status.title = "TrackDigger is running"
