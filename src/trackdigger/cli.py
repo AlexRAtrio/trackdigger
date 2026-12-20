@@ -185,6 +185,9 @@ def build_parser() -> argparse.ArgumentParser:
     ui.add_argument("--no-mcp", action="store_true", help="don't serve the Claude tools at /mcp")
     ui.set_defaults(func=cmd_ui)
 
+    mb = sub.add_parser("menubar", help="run TrackDigger from the Mac menu bar (no Terminal)")
+    mb.set_defaults(func=cmd_menubar)
+
     lc = sub.add_parser(
         "launcher", help="put a double-clickable TrackDigger.command on your Desktop (Mac)"
     )
@@ -234,30 +237,22 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-START = """#!/bin/zsh
-# TrackDigger: starts everything. Quit TrackDigger (Ctrl+C) or close this window to stop it all.
+APP_EXEC = """#!/bin/zsh
+# TrackDigger.app: updates if there is a newer version, then runs TrackDigger in the menu bar.
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+export TRACKDIGGER_APP="$0"
 cd "$HOME"
+mkdir -p "$HOME/Library/Logs"
 REPO=https://github.com/AlexRAtrio/trackdigger
 latest=$(git ls-remote "$REPO" HEAD 2>/dev/null | cut -f1)
 saved=$(cat "$HOME/.trackdigger-installed" 2>/dev/null)
 if [ -n "$latest" ] && [ "$latest" != "$saved" ]; then
-  echo "Updating TrackDigger..."
   if uv tool install --reinstall --refresh --python-preference only-managed --python 3.12 \\
-      "git+$REPO" >/dev/null 2>&1; then
+      "git+$REPO" >> "$HOME/Library/Logs/TrackDigger-update.log" 2>&1; then
     echo "$latest" > "$HOME/.trackdigger-installed"
-  else
-    echo "(update skipped)"
   fi
 fi
-exec trackdigger
-"""
-
-# The app only opens Terminal and runs start.command in it.
-APP_EXEC = """#!/bin/zsh
-DIR="$(cd "$(dirname "$0")/.." && pwd)"
-osascript -e 'tell application "Terminal" to activate' \\
-  -e "tell application \\"Terminal\\" to do script \\"'$DIR/Resources/start.command'\\""
+exec trackdigger menubar >> "$HOME/Library/Logs/TrackDigger.log" 2>&1
 """
 
 INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
@@ -270,7 +265,7 @@ INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <key>CFBundleIconFile</key><string>TrackDigger</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
-<key>LSUIElement</key><false/>
+<key>LSUIElement</key><true/>
 </dict></plist>
 """
 
@@ -302,6 +297,12 @@ def _make_icns(png: Path, dest: Path) -> bool:
     return True
 
 
+def cmd_menubar(args, settings) -> int:
+    from . import menubar
+
+    return menubar.main()
+
+
 def cmd_launcher(args, settings) -> int:
     import os
     import stat
@@ -314,9 +315,9 @@ def cmd_launcher(args, settings) -> int:
     macos.mkdir(parents=True)
     res.mkdir(parents=True)
     (app / "Contents" / "Info.plist").write_text(INFO_PLIST, encoding="utf-8")
-    for path, text in ((macos / "TrackDigger", APP_EXEC), (res / "start.command", START)):
-        path.write_text(text, encoding="utf-8")
-        os.chmod(path, path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    exe = macos / "TrackDigger"
+    exe.write_text(APP_EXEC, encoding="utf-8")
+    os.chmod(exe, exe.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     logo = Path(__file__).parent / "web" / "static" / "app-icon.png"
     try:
         icon = _make_icns(logo, res / "TrackDigger.icns")
@@ -326,7 +327,7 @@ def cmd_launcher(args, settings) -> int:
     if old.exists():
         old.unlink()  # the first version of the launcher, replaced by the app
     print(f"Made {app}{'' if icon else ' (without the logo: sips/iconutil not found)'}.")
-    print("Double-click it to start TrackDigger. Ctrl+C or closing its Terminal window stops it.")
+    print("Double-click it: TrackDigger appears in the menu bar (no Terminal). Quit it from there.")
     print("The first time, macOS may say it can't verify it: right-click it, choose Open.")
     return 0
 

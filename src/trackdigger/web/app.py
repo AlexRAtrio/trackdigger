@@ -12,6 +12,7 @@ import os
 import secrets
 import signal
 import threading
+import time
 import webbrowser
 from pathlib import Path
 from typing import Annotated
@@ -22,7 +23,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .. import __version__, ai, artistpics, funnel, importer, library, tidy
+from .. import __version__, ai, artistpics, discovery, funnel, importer, library, tidy
 from ..config import Settings, save_settings
 from ..phonesync import (
     Status,
@@ -102,6 +103,7 @@ def create_app(
         e = eng()
         ctx.setdefault("counts", e.state.counts())
         ctx.setdefault("job", e.job)
+        ctx.setdefault("discover_n", len(discovery.pending(e)))
         return templates.TemplateResponse(request, name, {"settings": e.settings, **ctx})
 
     # dashboard -------------------------------------------------------------------------
@@ -643,6 +645,47 @@ def create_app(
             **phone_context(),
         )
 
+    # YouTube discovery: new playlists and new songs, always asked first ----------------
+
+    @app.get("/discover", response_class=HTMLResponse)
+    def discover(request: Request):
+        return page(
+            request,
+            "discover.html",
+            questions=discovery.pending(eng()),
+            watch=WATCH,
+            watching=eng().settings.watch_youtube and bool(eng().settings.cookies_spec()),
+        )
+
+    @app.get("/discover/pending.json")
+    def discover_pending():
+        return {"questions": discovery.pending(eng()), "error": WATCH.get("error")}
+
+    @app.post("/discover/answer")
+    def discover_answer(
+        request: Request,
+        kind: str = Form(...),
+        ident: str = Form(...),
+        choice: str = Form(...),
+        back: str = Form("/discover"),
+    ):
+        e = eng()
+        try:
+            playlist_id = discovery.answer(e, kind, ident, choice)
+        except (KeyError, ValueError):
+            raise HTTPException(404) from None
+        if playlist_id is not None and not e.job.running:
+            job = e.job = Job(running=True)
+            threading.Thread(target=_safe_run, args=(e, [playlist_id], job), daemon=True).start()
+        if "application/json" in request.headers.get("accept", ""):
+            return {"ok": True}
+        return RedirectResponse(_local(back), status_code=303)
+
+    @app.post("/discover/scan")
+    def discover_scan():
+        threading.Thread(target=_scan_youtube, args=(eng(),), daemon=True).start()
+        return RedirectResponse("/discover", status_code=303)
+
     @app.post("/phone/reports/{report_id}")
     def phone_report_status(report_id: int, status: str = Form("done")):
         eng().state.set_phone_report_status(report_id, "done" if status == "done" else "open")
@@ -847,6 +890,7 @@ def serve(
     app = create_app(settings, with_mcp=with_mcp)
     threading.Thread(target=_share_library, args=(settings,), daemon=True).start()
     threading.Thread(target=_keep_phone_index, args=(app.state.engine,), daemon=True).start()
+    threading.Thread(target=_watch_youtube, args=(app.state.engine,), daemon=True).start()
     url = f"http://{host}:{port}"
     print(f"TrackDigger is running at {url}  (Ctrl+C to stop)")
     if app.state.mcp_on:
@@ -874,10 +918,30 @@ def serve(
             print("Tailscale Funnel off. TrackDigger stopped.")
 
 
+WATCH: dict = {"last": None, "error": None}
+
+
+def _scan_youtube(engine: Engine) -> None:
+    try:
+        result = discovery.scan(engine)
+        WATCH["error"] = result["error"]
+    except Exception as e:  # noqa: BLE001 - shown on the Discover page
+        WATCH["error"] = str(e)
+    WATCH["last"] = time.strftime("%H:%M")
+
+
+def _watch_youtube(engine: Engine, every: float = 30 * 60) -> None:
+    """Look at your YouTube account now and then (not when watching is off or no browser set)."""
+    time.sleep(45)
+    while True:
+        if engine.settings.watch_youtube and engine.settings.cookies_spec():
+            _scan_youtube(engine)
+        time.sleep(every)
+
+
 def _keep_phone_index(engine: Engine, every: float = 15.0) -> None:
     """Keep .trackdigger-library.json (for the Android player) in step with the library,
     and look up artist pictures now and then."""
-    import time
 
     from ..phoneindex import Keeper
 

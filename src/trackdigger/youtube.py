@@ -99,6 +99,42 @@ def list_playlist(url: str, cookies: str | None = None) -> PlaylistListing:
     return PlaylistListing(title=info.get("title"), entries=entries)
 
 
+ACCOUNT_FEEDS = ("https://www.youtube.com/feed/playlists", "https://www.youtube.com/feed/library")
+_NOT_PLAYLISTS = {"LL", "WL", "LM", "HL"}  # liked videos, watch later, liked music, history
+
+
+def list_account_playlists(cookies: str | None = None) -> list[dict]:
+    """Your own playlists (needs the browser login), as {id, title, url, count}."""
+    if not cookies:
+        raise DownloadError("Choose the browser you are signed into YouTube with (Settings).")
+    opts = {**_base_opts(cookies), "extract_flat": "in_playlist", "skip_download": True}
+    last: Exception | None = None
+    for feed in ACCOUNT_FEEDS:
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(feed, download=False)
+        except yt_dlp.utils.DownloadError as e:
+            last = e
+            continue
+        out, seen = [], set()
+        for e in info.get("entries") or []:
+            pid = (e or {}).get("id") or ""
+            if not pid or pid in seen or pid in _NOT_PLAYLISTS or len(pid) < 12:
+                continue  # videos have 11-character ids; playlist ids are longer
+            seen.add(pid)
+            out.append(
+                {
+                    "id": pid,
+                    "title": e.get("title") or pid,
+                    "url": f"https://www.youtube.com/playlist?list={pid}",
+                    "count": e.get("playlist_count") or e.get("n_entries"),
+                }
+            )
+        if out:
+            return out
+    raise DownloadError(_friendly(str(last)) if last else "No playlists found in your account.")
+
+
 @dataclass
 class Download:
     path: Path

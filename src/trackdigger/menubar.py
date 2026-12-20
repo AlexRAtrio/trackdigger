@@ -1,0 +1,170 @@
+# ruff: noqa: E501
+"""TrackDigger in the Mac menu bar: runs the server in the background (no Terminal window),
+shows its status, asks the questions from Discover as pop-up dialogs, and quits everything
+cleanly. macOS only (uses the `rumps` package)."""
+
+from __future__ import annotations
+
+import json
+import os
+import plistlib
+import shutil
+import subprocess
+import sys
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+PORT = 8765
+BASE = f"http://127.0.0.1:{PORT}"
+ICON = Path(__file__).parent / "web" / "static" / "menubar.png"
+AGENT = Path.home() / "Library" / "LaunchAgents" / "app.trackdigger.plist"
+LOG = Path.home() / "Library" / "Logs" / "TrackDigger.log"
+
+
+def _get(path: str, timeout: float = 3):
+    with urllib.request.urlopen(BASE + path, timeout=timeout) as r:  # noqa: S310 - localhost
+        return json.loads(r.read())
+
+
+def _post(path: str, data: dict) -> None:
+    body = urllib.parse.urlencode(data).encode()
+    req = urllib.request.Request(BASE + path, data=body, headers={"Accept": "application/json"})
+    urllib.request.urlopen(req, timeout=5).read()  # noqa: S310 - localhost
+
+
+def server_command() -> list[str]:
+    exe = shutil.which("trackdigger")
+    base = [exe] if exe else [sys.executable, "-m", "trackdigger"]
+    return [*base, "--no-browser"]
+
+
+def login_item_on() -> bool:
+    return AGENT.exists()
+
+
+def set_login_item(on: bool, program: str) -> None:
+    """Start the menu-bar app when you log in (a launchd agent; takes effect at next login)."""
+    if not on:
+        AGENT.unlink(missing_ok=True)
+        return
+    AGENT.parent.mkdir(parents=True, exist_ok=True)
+    AGENT.write_bytes(
+        plistlib.dumps(
+            {"Label": "app.trackdigger", "ProgramArguments": [program], "RunAtLoad": True}
+        )
+    )
+
+
+def run(app_program: str | None = None) -> int:
+    try:
+        import rumps
+    except ImportError:
+        print("The menu-bar app needs the `rumps` package (macOS only). Reinstall TrackDigger.")
+        return 1
+
+    program = app_program or str(Path(sys.argv[0]).resolve())
+
+    class Menu(rumps.App):
+        def __init__(self) -> None:
+            super().__init__("TrackDigger", icon=str(ICON), template=False, quit_button=None)
+            self.proc: subprocess.Popen | None = None
+            self.status = rumps.MenuItem("Starting…")
+            self.questions = rumps.MenuItem("Nothing to decide", callback=self.open_discover)
+            self.login = rumps.MenuItem("Start when I log in", callback=self.toggle_login)
+            self.login.state = login_item_on()
+            self.menu = [
+                self.status,
+                rumps.MenuItem("Open TrackDigger", callback=self.open_ui),
+                self.questions,
+                None,
+                self.login,
+                rumps.MenuItem("Quit TrackDigger", callback=self.quit),
+            ]
+            self.start_server()
+
+        # the server -------------------------------------------------------------------
+        def start_server(self) -> None:
+            LOG.parent.mkdir(parents=True, exist_ok=True)
+            log = open(LOG, "ab")  # noqa: SIM115 - lives as long as the server
+            self.proc = subprocess.Popen(
+                server_command(), stdout=log, stderr=log, stdin=subprocess.DEVNULL
+            )
+
+        def stop_server(self) -> None:
+            if self.proc and self.proc.poll() is None:
+                self.proc.terminate()  # same as Ctrl+C: turns the Funnel off too
+                try:
+                    self.proc.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+
+        # menu ---------------------------------------------------------------------------
+        def open_ui(self, _=None) -> None:
+            subprocess.run(["open", BASE])
+
+        def open_discover(self, _=None) -> None:
+            subprocess.run(["open", BASE + "/discover"])
+
+        def toggle_login(self, item) -> None:
+            item.state = not item.state
+            set_login_item(bool(item.state), program)
+
+        def quit(self, _=None) -> None:
+            self.status.title = "Stopping…"
+            self.stop_server()
+            rumps.quit_application()
+
+        # polling ------------------------------------------------------------------------
+        @rumps.timer(10)
+        def refresh(self, _) -> None:
+            if self.proc and self.proc.poll() is not None:
+                self.status.title = "Stopped unexpectedly. See ~/Library/Logs/TrackDigger.log"
+                return
+            try:
+                data = _get("/discover/pending.json")
+            except OSError:
+                self.status.title = "Starting…"
+                return
+            n = len(data["questions"])
+            self.status.title = "TrackDigger is running"
+            self.questions.title = (
+                f"{n} question{'s' if n != 1 else ''} waiting" if n else "Nothing to decide"
+            )
+            self.title = f" {n}" if n else ""
+
+        @rumps.timer(90)
+        def ask(self, _) -> None:
+            """Pop up the waiting questions, one at a time. Many at once: open the web page."""
+            try:
+                questions = _get("/discover/pending.json")["questions"]
+            except OSError:
+                return
+            if not questions:
+                return
+            if len(questions) > 3:
+                rumps.notification(
+                    "TrackDigger",
+                    f"{len(questions)} questions waiting",
+                    "Open Discover to decide which playlists to watch.",
+                )
+                self.open_discover()
+                return
+            for q in questions:
+                self.dialog(q)
+
+        def dialog(self, q: dict) -> None:
+            (v1, l1), (v2, l2), (v3, l3) = (list(c) for c in q["choices"][:3])
+            # rumps.alert returns 1 for the OK button, 0 for Cancel, -1 for the third.
+            result = rumps.alert(
+                title="TrackDigger", message=q["message"], ok=l1, cancel=l2, other=l3
+            )
+            choice = {1: v1, 0: v2, -1: v3}.get(result, "later")
+            _post("/discover/answer", {"kind": q["kind"], "ident": q["id"], "choice": choice})
+
+    Menu().run()
+    return 0
+
+
+def main() -> int:
+    return run(os.environ.get("TRACKDIGGER_APP"))

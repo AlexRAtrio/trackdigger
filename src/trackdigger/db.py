@@ -112,6 +112,27 @@ CREATE TABLE IF NOT EXISTS seeds (
     video_id TEXT PRIMARY KEY,
     seeded_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS yt_playlists (
+    yt_id TEXT PRIMARY KEY,
+    title TEXT,
+    url TEXT NOT NULL,
+    item_count INTEGER,
+    decision TEXT,
+    snooze_until TEXT,
+    seen_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS new_batches (
+    id INTEGER PRIMARY KEY,
+    playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+    video_ids TEXT NOT NULL,
+    titles TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    snooze_until TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS unwatched_playlists (
+    playlist_id INTEGER PRIMARY KEY REFERENCES playlists(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS playlist_items (
     playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
     video_id TEXT NOT NULL REFERENCES tracks(video_id),

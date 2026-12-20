@@ -83,8 +83,56 @@ def test_launcher_app_is_made_executable(tmp_path):
 
     assert cli.main(["launcher", "--folder", str(tmp_path)]) == 0
     app = tmp_path / "TrackDigger.app" / "Contents"
-    start = app / "Resources" / "start.command"
-    assert start.read_text().startswith("#!/bin/zsh") and "exec trackdigger" in start.read_text()
-    assert os.access(start, os.X_OK) and os.access(app / "MacOS" / "TrackDigger", os.X_OK)
-    assert "CFBundleExecutable" in (app / "Info.plist").read_text()
-    assert "osascript" in (app / "MacOS" / "TrackDigger").read_text()
+    exe = app / "MacOS" / "TrackDigger"
+    assert os.access(exe, os.X_OK) and "exec trackdigger menubar" in exe.read_text()
+    plist = (app / "Info.plist").read_text()
+    assert "CFBundleExecutable" in plist and "<key>LSUIElement</key><true/>" in plist
+
+
+def test_discovery_asks_first_and_only_downloads_after_yes(settings, engine):
+    from trackdigger import discovery
+
+    backend = engine.backend
+    backend.playlists["https://yt.test/playlist?list=PLnewnewnewnew"] = [
+        {"id": "aaaaaaaaaaa", "title": "A - One"},
+        {"id": "bbbbbbbbbbb", "title": "B - Two"},
+    ]
+    backend.list_account_playlists = lambda cookies: [
+        {
+            "id": "PLnewnewnewnew",
+            "title": "Found today",
+            "url": "https://yt.test/playlist?list=PLnewnewnewnew",
+            "count": 2,
+        }
+    ]
+    discovery.scan(engine)
+    q = discovery.pending(engine)
+    assert [x["kind"] for x in q] == ["playlist"] and not engine.backend.downloads
+    # "watch, only new songs": today's songs are known but not downloaded
+    assert discovery.answer(engine, "playlist", "PLnewnewnewnew", "new") is None
+    assert discovery.pending(engine) == [] and not engine.backend.downloads
+    pl = engine.state.playlists()[0]
+    # a song is added on YouTube
+    backend.playlists[pl.url].append({"id": "ccccccccccc", "title": "C - Three"})
+    discovery.scan(engine)
+    (batch,) = discovery.pending(engine)
+    assert batch["kind"] == "batch" and batch["titles"] == ["C - Three"]
+    assert not engine.backend.downloads  # still nothing downloaded
+    # "not now" hides it for a while; "download" returns the playlist to sync
+    assert discovery.answer(engine, "batch", str(batch["id"]), "later") is None
+    assert discovery.pending(engine) == []
+    with engine.state.tx() as c:
+        c.execute("UPDATE new_batches SET snooze_until = NULL")
+    (batch,) = discovery.pending(engine)
+    assert discovery.answer(engine, "batch", str(batch["id"]), "download") == pl.id
+
+
+def test_stop_watching_ends_the_questions(settings, engine):
+    from trackdigger import discovery
+
+    pl = engine.state.add_playlist("https://yt.test/list=A", "A")
+    discovery.scan(engine)
+    (batch,) = discovery.pending(engine)
+    discovery.answer(engine, "batch", str(batch["id"]), "stop")
+    discovery.scan(engine)
+    assert discovery.pending(engine) == [] and pl.id

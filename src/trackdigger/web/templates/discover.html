@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Discover · TrackDigger{% endblock %}
+{% block content %}
+<h1>Discover</h1>
+<p class="muted">TrackDigger looks at your YouTube account every 30 minutes while it runs. When it finds a playlist it doesn't know, or new songs in a playlist it watches, it asks here (and in a pop-up from the menu-bar app). <b>Nothing is downloaded until you say yes.</b></p>
+{% if not watching %}<p class="notice">Watching is off. Choose the browser you are signed into YouTube with in <a href="/settings">Settings</a>.</p>{% endif %}
+{% if watch.error %}<p class="notice">Last check problem: {{ watch.error }}</p>{% endif %}
+
+<div class="panel">
+  <form method="post" action="/discover/scan" class="row">
+    <button class="primary">Check YouTube now</button>
+    <span class="muted">Last check: {{ watch.last or "not yet" }}</span>
+  </form>
+</div>
+
+{% if questions %}
+  {% for q in questions %}
+  <div class="panel">
+    <p style="white-space:pre-line">{{ q.message }}</p>
+    <form method="post" action="/discover/answer" class="row">
+      <input type="hidden" name="kind" value="{{ q.kind }}">
+      <input type="hidden" name="ident" value="{{ q.id }}">
+      {% for value, label in q.choices %}
+        <button name="choice" value="{{ value }}" {% if loop.first %}class="primary"{% endif %}>{{ label }}</button>
+      {% endfor %}
+      {% if q.kind == "playlist" %}<button name="choice" value="later">Ask me later</button>{% endif %}
+    </form>
+  </div>
+  {% endfor %}
+{% else %}
+  <p class="muted">Nothing to decide right now.</p>
+{% endif %}
+{% include "_job.html" %}
+{% endblock %}
