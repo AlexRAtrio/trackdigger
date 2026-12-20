@@ -168,6 +168,7 @@ def test_bare_no_browser_flag_means_the_ui_command(monkeypatch):
     seen = {}
     monkeypatch.setattr(cli, "load_settings", lambda: object())
     monkeypatch.setattr(
-        cli, "serve", lambda s, host, port, open_browser: seen.update(b=open_browser)
+        "trackdigger.web.app.serve",
+        lambda s, host, port, open_browser: seen.update(b=open_browser),
     )
     assert cli.main(["--no-browser"]) == 0 and seen == {"b": False}
