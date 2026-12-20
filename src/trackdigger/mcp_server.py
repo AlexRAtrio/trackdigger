@@ -630,9 +630,24 @@ def build_server(engine: Engine, read_only: bool = False):
     return server
 
 
-def run(settings, read_only: bool = False) -> None:
+def run(settings, read_only: bool = False, http_port: int | None = None) -> None:
+    """stdio by default (Claude starts it). With http_port, a local HTTP server at
+    http://127.0.0.1:<port>/mcp that you add in Claude as a custom connector."""
     engine = Engine(settings)
-    build_server(engine, read_only=read_only).run()
+    server = build_server(engine, read_only=read_only)
+    if not http_port:
+        server.run()
+        return
+    import sys
+
+    print(f"TrackDigger MCP at http://127.0.0.1:{http_port}/mcp  (Ctrl+C to stop)", file=sys.stderr)
+    try:  # mcp 2.x
+        from mcp.server.mcpserver import MCPServer  # noqa: F401
+    except ImportError:  # mcp 1.x keeps host and port in settings
+        server.settings.host, server.settings.port = "127.0.0.1", http_port
+        server.run("streamable-http")
+    else:
+        server.run("streamable-http", host="127.0.0.1", port=http_port)
 
 
 __all__ = ["LibraryTools", "ToolError", "build_server", "run"]

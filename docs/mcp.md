@@ -13,6 +13,19 @@ puts every change behind a plan, a backup and an undo.
 
 ## Set up
 
+**Easiest: as a custom connector** (like any other connector in Claude). Start the server and
+leave it running:
+
+```
+trackdigger mcp --http            # add --read-only to start with reading tools only
+```
+
+Then in Claude: Settings, Connectors, Add custom connector, URL `http://127.0.0.1:8766/mcp`
+(`--port` changes the port). It only listens on your own computer. It has to be running when
+Claude uses it.
+
+**Or let Claude start it itself (stdio):**
+
 1. Install or update TrackDigger (`uv tool install --reinstall git+https://github.com/AlexRAtrio/trackdigger`)
    and find its full path with `which trackdigger` (usually `~/.local/bin/trackdigger`).
 2. **Claude Desktop:** Settings, Developer, Edit config, and add

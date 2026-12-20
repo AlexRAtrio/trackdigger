@@ -20,7 +20,7 @@ def _engine(settings: Settings):
 def cmd_mcp(args, settings: Settings) -> int:
     from .mcp_server import run
 
-    run(settings, read_only=args.read_only)
+    run(settings, read_only=args.read_only, http_port=args.port if args.http else None)
     return 0
 
 
@@ -169,6 +169,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     mcp = sub.add_parser("mcp", help="run the MCP server so Claude can look after the library")
     mcp.add_argument("--read-only", action="store_true", help="only the tools that read")
+    mcp.add_argument(
+        "--http", action="store_true", help="serve on http://127.0.0.1:PORT/mcp (custom connector)"
+    )
+    mcp.add_argument("--port", type=int, default=8766)
     mcp.set_defaults(func=cmd_mcp)
 
     add = sub.add_parser("add", help="add playlist URLs to sync")
