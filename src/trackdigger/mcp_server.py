@@ -304,6 +304,7 @@ class LibraryTools:
         return out
 
     def playlists_status(self) -> list[dict]:
+        """The YouTube playlists TrackDigger follows, with when each was last synced."""
         return [
             {"id": p.id, "title": p.title, "url": p.url, "last_run": p.last_run_at}
             for p in self.state.playlists()
@@ -507,6 +508,7 @@ class LibraryTools:
     # running -----------------------------------------------------------------------------
 
     def add_playlist(self, url: str) -> dict:
+        """Follow a YouTube playlist (or one video). Downloads start only with start_sync."""
         pid = self.e.add_playlist(url)
         return {"playlist_id": pid}
 
@@ -526,6 +528,7 @@ class LibraryTools:
             job.running = False
 
     def job_status(self) -> dict:
+        """What the running job (sync, tidy, regroup...) is doing and how far it has got."""
         j = self.e.job
         return {
             "running": j.running,
@@ -552,6 +555,7 @@ class LibraryTools:
         return self._song(self.e.approve(song_id))
 
     def skip_song(self, song_id: str) -> dict:
+        """Skip a song in the review queue: it is not filed and later syncs leave it alone."""
         return self._song(self.e.skip(self._get(song_id).video_id))
 
     def split_mix(self, mix_id: str, parts: list[dict], confirm: bool = False) -> dict:
@@ -565,6 +569,7 @@ class LibraryTools:
         return {"songs": [self._song(t) for t in made]}
 
     def keep_mix_whole(self, mix_id: str) -> dict:
+        """File a long video waiting in "Mixes to split" as one song, without cutting it."""
         if not self.state.get_mix(mix_id):
             raise ToolError(f"No mix {mix_id!r}")
         return self._song(self.e.keep_mix_whole(mix_id))
