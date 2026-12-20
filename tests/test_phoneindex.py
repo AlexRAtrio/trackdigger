@@ -63,3 +63,14 @@ def test_artist_pictures_only_for_matching_names_and_listed_in_the_index(engine,
     # misses are remembered: no second lookup
     engine.http.get_json = lambda *a, **k: (_ for _ in ()).throw(AssertionError("asked again"))
     assert artistpics.fetch_missing(engine) == 0
+
+
+def test_combined_artist_names_are_looked_up_by_part():
+    from trackdigger.artistpics import _candidates
+
+    assert _candidates("Andrés Calamaro y Fito & Fitipaldis")[:3] == [
+        "Andrés Calamaro y Fito & Fitipaldis",
+        "Andrés Calamaro",
+        "Fito",
+    ]
+    assert _candidates("Dire Straits") == ["Dire Straits"]

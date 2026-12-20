@@ -84,7 +84,10 @@ fun ArtistsTab(nav: Nav) {
                 leading = {
                     val pic = nav.library.artistImage(a.name)
                     if (pic != null) Cover("artist:" + a.name, pic, 48.dp, px = 128, round = true)
-                    else Cover(a.name + "\u0000" + (first?.album ?: first?.id), first?.let { nav.library.uri(it) }, 48.dp, px = 128)
+                    else Cover(
+                        a.name + "\u0000" + (first?.album ?: first?.id), first?.let { nav.library.uri(it) },
+                        48.dp, px = 128, label = a.name,
+                    )
                 },
                 onClick = { nav.openArtist(a.name) },
             )
@@ -195,12 +198,10 @@ fun ArtistScreen(nav: Nav, name: String) {
     val a = nav.library.artist(name) ?: return
     SongList(nav, a.loose, header = {
         Column(Modifier.padding(horizontal = 16.dp)) {
-            nav.library.artistImage(a.name)?.let { pic ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    Cover("artist:" + a.name, pic, 200.dp, px = 600, round = true)
-                }
-                Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                Cover("artist:" + a.name, nav.library.artistImage(a.name), 200.dp, px = 600, round = true, label = a.name)
             }
+            Spacer(Modifier.height(10.dp))
             Text(a.name, style = MaterialTheme.typography.headlineMedium)
             Text("${a.count} songs", style = MaterialTheme.typography.bodySmall)
             PlayShuffle(

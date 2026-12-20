@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -88,17 +89,68 @@ def fetch_missing(engine: Engine, limit: int = 200) -> int:
     return saved
 
 
-def picture(engine: Engine, artist: str) -> bytes | None:
-    found = engine.http.get_json(f"{DEEZER_API}/search/artist", {"q": artist, "limit": 5})
-    for a in (found or {}).get("data", []) if isinstance(found, dict) else []:
-        if not same_artist(a.get("name", ""), artist):
-            continue
-        url = a.get("picture_xl") or a.get("picture_big")
-        # Deezer's placeholder for artists without a photo has an empty hash in the URL.
-        if not url or "/artist//" in url:
-            return None
-        data = engine.http.get_bytes(url)
-        if data and data[:3] == b"\xff\xd8\xff":
-            return data
+def _candidates(artist: str) -> list[str]:
+    """The full name first, then its parts: "A y B" / "A & B" / "A feat. B" -> A, B."""
+    out = [artist]
+    for part in re.split(r"\s+(?:y|e|&|and|feat\.?|ft\.?|with|\+)\s+|,|;", artist, flags=re.I):
+        part = part.strip()
+        if part and part not in out and len(part) > 2:
+            out.append(part)
+    return out
+
+
+def _jpeg(engine: Engine, url: str | None) -> bytes | None:
+    if not url or "/artist//" in url:  # Deezer's "no photo" placeholder has an empty hash
         return None
+    data = engine.http.get_bytes(url)
+    return data if data and data[:3] == b"\xff\xd8\xff" else None
+
+
+def picture(engine: Engine, artist: str) -> bytes | None:
+    """Deezer first (full name, then each part of a combined name), then Wikipedia."""
+    for name in _candidates(artist):
+        found = engine.http.get_json(f"{DEEZER_API}/search/artist", {"q": name, "limit": 5})
+        for a in (found or {}).get("data", []) if isinstance(found, dict) else []:
+            if not same_artist(a.get("name", ""), name):
+                continue
+            data = _jpeg(engine, a.get("picture_xl") or a.get("picture_big"))
+            if data:
+                return data
+            break
+    for name in _candidates(artist)[:2]:
+        data = _wikipedia(engine, name)
+        if data:
+            return data
+    return None
+
+
+MUSIC_WORDS = ("singer", "band", "musician", "rapper", "composer", "songwriter", "duo", "group")
+
+
+def _wikipedia(engine: Engine, name: str) -> bytes | None:
+    """The lead image of the English Wikipedia page with exactly this title, if the page is
+    about a musician or group."""
+    found = engine.http.get_json(
+        "https://en.wikipedia.org/w/api.php",
+        {
+            "action": "query",
+            "format": "json",
+            "redirects": 1,
+            "titles": name,
+            "prop": "pageimages|extracts",
+            "piprop": "thumbnail",
+            "pithumbsize": 600,
+            "exintro": 1,
+            "explaintext": 1,
+            "exchars": 400,
+        },
+    )
+    pages = ((found or {}).get("query") or {}).get("pages", {}) if isinstance(found, dict) else {}
+    for page in pages.values():
+        text = (page.get("extract") or "").lower()
+        thumb = (page.get("thumbnail") or {}).get("source")
+        if thumb and any(w in text for w in MUSIC_WORDS):
+            data = engine.http.get_bytes(thumb)
+            if data and data[:3] == b"\xff\xd8\xff":
+                return data
     return None

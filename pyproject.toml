@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "trackdigger"
-version = "0.17.0"
+version = "0.17.1"
 description = "Build a platform-agnostic offline music library: tagged MP3s in artist/album folders, from playlists and long mixes."
 readme = "README.md"
 license = "GPL-3.0-or-later"

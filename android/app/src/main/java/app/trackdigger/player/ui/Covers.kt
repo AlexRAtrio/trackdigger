@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.trackdigger.player.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
@@ -68,7 +69,7 @@ object Covers {
 }
 
 @Composable
-fun Cover(key: String, uri: Uri?, size: Dp, radius: Dp = 10.dp, px: Int = 256, round: Boolean = false) {
+fun Cover(key: String, uri: Uri?, size: Dp, radius: Dp = 10.dp, px: Int = 256, round: Boolean = false, label: String? = null) {
     val context = LocalContext.current
     val image by produceState<ImageBitmap?>(null, key) {
         value = if (uri == null) null else Covers.load(context, "$key@$px", uri, px)
@@ -80,6 +81,16 @@ fun Cover(key: String, uri: Uri?, size: Dp, radius: Dp = 10.dp, px: Int = 256, r
         val img = image
         if (img != null) {
             Image(img, null, Modifier.size(size), contentScale = ContentScale.Crop)
+        } else if (label != null && uri == null) {
+            // No picture at all: initials on the app gradient, so nobody is left blank.
+            val initials = label.split(' ', '&', '-').filter { it.isNotBlank() && it[0].isLetterOrDigit() }
+                .take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
+            Box(Modifier.size(size).background(TD.gradient), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.Text(
+                    initials, color = androidx.compose.ui.graphics.Color.White,
+                    fontSize = (size.value * 0.4f).sp,
+                )
+            }
         } else {
             Image(
                 painterResource(R.drawable.logo), null,
