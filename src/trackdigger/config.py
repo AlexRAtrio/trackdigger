@@ -46,6 +46,8 @@ class Settings:
     mcp_in_ui: bool = True
     # Turn the Tailscale Funnel for /mcp/<token> on at start and off at exit (needs Tailscale).
     auto_funnel: bool = True
+    # Before a song goes to Review, let the AI read its video title; Review only if it is unsure.
+    ai_before_review: bool = True
     # Look at your YouTube account every 30 minutes for new playlists and songs (asks first).
     watch_youtube: bool = True
     # Secret part of the outside address (/mcp/<token>), made on first start. Only that path

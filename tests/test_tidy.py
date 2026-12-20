@@ -160,3 +160,45 @@ def test_state_backups_are_consistent_rate_limited_and_pruned(engine):
     for i in range(25):
         st.backup(f"n{i}", keep=5)
     assert len(list(folder.glob("state-*.sqlite"))) == 5
+
+
+def _namer(answer):
+    def handler(request):
+        return httpx.Response(
+            200, json={"content": [{"type": "tool_use", "name": "name_song", "input": answer}]}
+        )
+
+    return handler
+
+
+def test_ai_names_a_song_before_review_only_from_the_video_title(settings, engine):
+    url = "https://yt.test/list=A"
+    engine.backend.playlists[url] = [{"id": "zzzzzzzzzzz", "title": "Toes HD Zac Brown Band"}]
+    settings.auto_approve = 2.0  # nothing passes by itself: everything would go to Review
+    sure = {"artist": "Zac Brown Band", "title": "Toes", "sure": True, "reason": "clear"}
+    engine.ai = ai.AIClient(key="k", client=fake_client(_namer(sure)))
+    engine.add_playlist(url)
+    engine.run()
+    t = engine.state.get("zzzzzzzzzzz")
+    assert (t.artist, t.title, t.status) == ("Zac Brown Band", "Toes", "written")
+    assert "AI" in t.match_source
+
+
+def test_ai_unsure_or_inventing_still_goes_to_review(settings, engine):
+    url = "https://yt.test/list=A"
+    engine.backend.playlists[url] = [
+        {"id": "yyyyyyyyyyy", "title": "untitled jam 3"},
+        {"id": "xxxxxxxxxxx", "title": "best song ever live"},
+    ]
+    settings.auto_approve = 2.0
+    answers = iter(
+        [
+            {"artist": "?", "title": "untitled jam 3", "sure": False, "reason": "no artist"},
+            # sure, but the artist is not written anywhere in the video title: refused
+            {"artist": "Queen", "title": "Best Song Ever (live)", "sure": True, "reason": "x"},
+        ]
+    )
+    engine.ai = ai.AIClient(key="k", client=fake_client(lambda r: _namer(next(answers))(r)))
+    engine.add_playlist(url)
+    engine.run()
+    assert {engine.state.get(v).status for v in ("yyyyyyyyyyy", "xxxxxxxxxxx")} == {"review"}

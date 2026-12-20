@@ -30,3 +30,12 @@ covers or your files. Tag text is passed as data, not as instructions.
   bring them back).
 
 A proposal you reject is never proposed again.
+
+## Before Review: the AI reads the video title
+
+When a newly downloaded song would go to Review because its name is unclear, TrackDigger first
+asks the model for the artist and title in the video title (text only: video title, channel and
+the automatic guess). The song is filed without Review only if the model says it is sure **and**
+every word of its answer is written in the video title or channel, so it can tidy a name but
+never invent one. Otherwise the song waits in Review as before. Such songs show "+ AI" as their
+source. No key, or `ai_before_review = false` in the settings file: straight to Review.

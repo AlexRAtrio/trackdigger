@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import threading
 from collections.abc import Callable
@@ -18,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 
-from . import audio, importer, library, mixsplit, tidy
+from . import ai, audio, importer, library, mixsplit, tidy
 from . import youtube as yt
 from .ai import AIClient, WebSearch, tracklist_prompt
 from .config import Settings
@@ -287,6 +288,8 @@ class Engine:
             if not track.cuts and not track.suggestions:
                 track.suggestions = self.suggest(track)
             ok = track.edited or (track.confidence or 0) >= self.settings.auto_approve
+            if not ok and self._ai_name(track, hints, job):
+                ok = True
             track.status = "approved" if ok else "review"
             job.say(
                 f"  {track.artist or '?'} - {track.title or track.yt_title} "
@@ -309,6 +312,31 @@ class Engine:
             track.error = str(e)
             job.say(f"  Failed: {track.yt_title}: {e}")
         return self.state.save(track)
+
+    def _ai_name(self, track: Track, hints: dict, job: Job) -> bool:
+        """Before Review: let the AI read the video title. True when it is sure of the name,
+        and every word of that name is written in the video title or channel (it may tidy a
+        name, never invent one). Anything else goes to Review as before."""
+        if not self.settings.ai_before_review or not self.ai.configured:
+            return False
+        try:
+            got = self.ai.name_song(
+                ai.name_prompt(track.yt_title, track.yt_channel, track.artist, track.title)
+            )
+        except ai.AIError as e:
+            job.say(f"  (AI name check skipped: {e})")
+            return False
+        artist, title = (got.get("artist") or "").strip(), (got.get("title") or "").strip()
+        if not got.get("sure") or not artist or not title:
+            return False
+        source = set(_words(f"{track.yt_title} {track.yt_channel or ''}"))
+        if not set(_words(f"{artist} {title}")) <= source:
+            return False
+        self._match(track, hints, query=ParsedTitle(artist, title, how="query"))
+        track.artist, track.title = artist, title
+        track.match_source = f"{track.match_source or 'video title'} + AI"
+        job.say(f"  AI read the name: {artist} - {title}")
+        return True
 
     # mixes -----------------------------------------------------------------------------
 
@@ -944,6 +972,15 @@ class Engine:
         self._match(track, {}, query=query)
         track.edited = True
         return self.state.save(track)
+
+
+def _words(text: str) -> list[str]:
+    """Lowercase words without accents or punctuation; brackets are kept (unlike normalize)."""
+    import unicodedata
+
+    text = unicodedata.normalize("NFKD", text.lower())
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return re.findall(r"\w+", text)
 
 
 def _prune_empty(folder: Path, stop: Path) -> None:
