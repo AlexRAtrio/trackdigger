@@ -233,3 +233,27 @@ def test_claude_can_replace_a_mix_proposal_without_cutting(mix_engine):
     assert mix["source"] == "Claude" and mix["status"] == "review"
     assert mix["hint"] == "From a comment"
     assert mix_engine.state.get("mixvid00001").status == "mix"
+
+
+def test_a_mix_with_no_list_borrows_one_from_another_upload_of_the_same_length(mix_engine):
+    e = mix_engine
+    e.state.save_mix(
+        "mixvid00001", "silence", [{"start": 0, "end": 9, "artist": None, "title": ""}]
+    )
+    other = "otherupload"
+
+    def info(vid, cookies=None):
+        if vid == other:
+            return {"description": "0:00 A - One\n0:03 B - Two\n0:06 C - Three"}
+        return {"chapters": None, "description": ""}
+
+    e.backend.video_info = info
+    e.backend.fetch_comments = lambda vid, cookies=None: []
+    e.backend.search_results["Great Mix"] = [
+        {"id": "mixvid00001", "duration": 9.5},
+        {"id": "shortclip01", "duration": 3},  # not the same length: ignored
+        {"id": other, "duration": 9.5},
+    ]
+    mix = e.redetect_mix("mixvid00001")
+    assert mix["source"] == "another upload's description" and len(mix["parts"]) == 3
+    assert other in mix["hint"]

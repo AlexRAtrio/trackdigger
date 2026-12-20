@@ -10,7 +10,8 @@ player on any device can play them without an internet connection: on a long fli
 hike, or wherever streaming doesn't reach.
 
 <p align="center">
-  <img src="docs/screenshots/web-playlists.jpg" alt="The TrackDigger web UI" width="72%">
+  <img src="docs/screenshots/web-playlists.jpg" alt="The TrackDigger web UI" width="64%">
+  &emsp;&emsp;&emsp;
   <img src="docs/screenshots/android-now-playing.jpg" alt="The Android player" width="22%">
 </p>
 

@@ -509,6 +509,13 @@ class Engine:
                     log.debug("Fetching comments failed", exc_info=True)
                 source, parts = mixsplit.propose(info, duration, comments)
                 if not parts:
+                    source, parts, other = self._other_upload(track, duration)
+                    if parts:
+                        notes.append(
+                            "This video has no track list, so the times come from another "
+                            f"upload of the same length: youtube.com/watch?v={other}"
+                        )
+                if not parts:
                     notes.append(
                         f"No chapters or timestamps in the description, and {len(comments)} "
                         "comments checked had no track list."
@@ -520,6 +527,35 @@ class Engine:
             return source, [], None
         hint = self._name_from_web(track, parts)
         return source, parts, " ".join([*notes, hint] if hint else notes) or None
+
+    def _other_upload(self, track: Track, duration: float) -> tuple[str, list[dict], str | None]:
+        """No track list on the video itself: look at other uploads of the same video (same
+        title, same length within a few seconds) for chapters, a description or a comment."""
+        search = getattr(self.backend, "search", None)
+        info_of = getattr(self.backend, "video_info", None)
+        comments_of = getattr(self.backend, "fetch_comments", None)
+        if not search or not info_of:
+            return "", [], None
+        cookies = self.settings.cookies_spec()
+        try:
+            results = search(track.yt_title, cookies, n=8)
+        except Exception:  # noqa: BLE001 - a bonus
+            return "", [], None
+        for r in results:
+            other, length = r.get("id"), r.get("duration")
+            if not other or other == track.video_id or not length:
+                continue
+            if abs(float(length) - duration) > max(5.0, duration * 0.002):
+                continue
+            try:
+                info = info_of(other, cookies)
+                comments = comments_of(other, cookies) if comments_of else []
+            except Exception:  # noqa: BLE001
+                continue
+            source, parts = mixsplit.propose(info, duration, comments)
+            if parts:
+                return f"another upload's {source}", parts, other
+        return "", [], None
 
     def redetect_mix(self, video_id: str) -> dict:
         """Look for cut points again, asking YouTube for the chapters, description and

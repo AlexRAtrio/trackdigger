@@ -40,7 +40,7 @@ HERE = Path(__file__).parent
 BROWSERS = ["", "chrome", "firefox", "safari", "edge", "brave", "chromium", "opera", "vivaldi"]
 
 
-REFILE_VERSION = 1  # bump to re-file the library once more after an update
+REFILE_VERSION = 2  # bump to re-file the library once more after an update
 
 
 def create_app(
@@ -896,6 +896,14 @@ def _refile_once(engine: Engine) -> None:
         return  # a sync is running: try again at the next start
     s.library_refiled = REFILE_VERSION
     save_settings(s)
+    # mixes whose cut points came only from silences: look for a real track list again
+    for mix in engine.state.mixes(status="review"):
+        if mix["source"] != "silence":
+            continue
+        try:
+            engine.redetect_mix(mix["video_id"])
+        except Exception:  # noqa: BLE001 - one bad video must not stop the others
+            logging.getLogger(__name__).debug("Mix re-check failed", exc_info=True)
 
 
 def _safe_run(engine: Engine, ids: list[int] | None, job: Job) -> None:
