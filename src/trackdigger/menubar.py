@@ -11,6 +11,7 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import traceback
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -31,6 +32,13 @@ def _post(path: str, data: dict) -> None:
     body = urllib.parse.urlencode(data).encode()
     req = urllib.request.Request(BASE + path, data=body, headers={"Accept": "application/json"})
     urllib.request.urlopen(req, timeout=5).read()  # noqa: S310 - localhost
+
+
+def notify(title: str, message: str) -> None:
+    """A macOS notification without needing an app bundle (rumps.notification does)."""
+    esc = lambda t: t.replace("\\", "\\\\").replace('"', '\\"')  # noqa: E731
+    script = f'display notification "{esc(message)}" with title "{esc(title)}"'
+    subprocess.run(["osascript", "-e", script], check=False)
 
 
 def server_command() -> list[str]:
@@ -69,6 +77,8 @@ def run(app_program: str | None = None) -> int:
         def __init__(self) -> None:
             super().__init__("TrackDigger", icon=str(ICON), template=False, quit_button=None)
             self.proc: subprocess.Popen | None = None
+            self.shown: tuple | None = None
+            self.title = "TD"
             self.status = rumps.MenuItem("Starting…")
             self.questions = rumps.MenuItem("Nothing to decide", callback=self.open_discover)
             self.login = rumps.MenuItem("Start when I log in", callback=self.toggle_login)
@@ -131,27 +141,30 @@ def run(app_program: str | None = None) -> int:
             self.questions.title = (
                 f"{n} question{'s' if n != 1 else ''} waiting" if n else "Nothing to decide"
             )
-            self.title = f" {n}" if n else ""
+            self.title = f"TD {n}" if n else "TD"
 
         @rumps.timer(90)
         def ask(self, _) -> None:
-            """Pop up the waiting questions, one at a time. Many at once: open the web page."""
+            """Pop up the waiting questions, one at a time. Many at once: open the web page,
+            once per set of questions (not every minute)."""
             try:
                 questions = _get("/discover/pending.json")["questions"]
-            except OSError:
-                return
-            if not questions:
-                return
-            if len(questions) > 3:
-                rumps.notification(
-                    "TrackDigger",
-                    f"{len(questions)} questions waiting",
-                    "Open Discover to decide which playlists to watch.",
-                )
-                self.open_discover()
-                return
-            for q in questions:
-                self.dialog(q)
+                if not questions:
+                    self.shown = None
+                    return
+                signature = tuple((q["kind"], q["id"]) for q in questions)
+                if len(questions) > 3:
+                    if signature != self.shown:
+                        self.shown = signature
+                        notify(
+                            "TrackDigger", f"{len(questions)} questions waiting. Opening Discover."
+                        )
+                        self.open_discover()
+                    return
+                for q in questions:
+                    self.dialog(q)
+            except Exception:  # noqa: BLE001 - a failed pop-up must never stop the menu
+                traceback.print_exc()
 
         def dialog(self, q: dict) -> None:
             (v1, l1), (v2, l2), (v3, l3) = (list(c) for c in q["choices"][:3])
