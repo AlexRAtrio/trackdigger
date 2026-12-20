@@ -648,6 +648,12 @@ def create_app(
 
     # YouTube discovery: new playlists and new songs, always asked first ----------------
 
+    @app.get("/alive")
+    def alive():
+        """Every open TrackDigger page calls this, so the Dock icon knows a tab exists."""
+        app.state.tab_seen = time.time()
+        return {"ok": True}
+
     @app.post("/quit", response_class=HTMLResponse)
     def quit_everything():
         """The Quit button: stop the server (and with it the menu-bar app and the Funnel)."""
@@ -689,6 +695,8 @@ def create_app(
             "questions": discovery.pending(eng()),
             "error": WATCH.get("error"),
             "busy": bool(eng().job.running),  # the app waits with updates while a job runs
+            # background tabs are slowed down by the browser to about one call a minute
+            "tab_open": time.time() - getattr(app.state, "tab_seen", 0) < 150,
         }
 
     @app.post("/discover/answer")

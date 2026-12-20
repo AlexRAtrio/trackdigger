@@ -65,16 +65,28 @@ return "none"
 
 
 def show_ui(path: str = "") -> None:
-    """Go to the TrackDigger tab that is already open in Chrome; open one only if there is none."""
+    """Go to the TrackDigger tab that is already open; open one only if there is none."""
+    chrome = False
     try:
-        chrome = subprocess.run(["pgrep", "-x", "Google Chrome"], capture_output=True).returncode
-        if chrome == 0:
+        chrome = (
+            subprocess.run(["pgrep", "-x", "Google Chrome"], capture_output=True).returncode == 0
+        )
+        if chrome:
             r = subprocess.run(
                 ["osascript", "-e", FOCUS_TAB], capture_output=True, text=True, timeout=10
             )
             if r.stdout.strip() == "found":
                 return
+            print(f"focus tab: {r.stdout.strip()} {r.stderr.strip()}", flush=True)
     except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        if _get("/discover/pending.json").get("tab_open"):
+            # A tab exists but could not be selected: bring the browser forward, no new tab.
+            if chrome:
+                subprocess.run(["open", "-a", "Google Chrome"], check=False)
+            return
+    except OSError:
         pass
     subprocess.run(["open", BASE + path], check=False)
 
