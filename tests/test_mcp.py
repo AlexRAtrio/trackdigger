@@ -1,0 +1,122 @@
+import asyncio
+from pathlib import Path
+
+import pytest
+
+from trackdigger import mcp_server
+from trackdigger.mcp_server import LibraryTools, ToolError
+
+URL = "https://yt.test/list=A"
+
+
+@pytest.fixture
+def tools(engine, settings):
+    settings.auto_approve = 0.5
+    engine.add_playlist(URL)
+    engine.run()
+    assert len(engine.state.tracks(status="written")) == 2
+    # take the songs out of the playlist so that they can be deleted
+    with engine.state.conn:
+        engine.state.conn.execute("UPDATE playlist_items SET removed = 1")
+    return LibraryTools(engine)
+
+
+def test_reading_tools(tools):
+    ov = tools.library_overview()
+    assert ov["songs"] == 2 and ov["backups"] >= 1
+    hits = tools.search_songs(query="plastic")
+    assert hits["total"] == 1
+    sid = hits["songs"][0]["id"]
+    detail = tools.get_song(sid)
+    assert detail["artist"] and detail["file"].endswith(".mp3")
+    assert tools.list_artists()[0]["songs"] >= 1
+    with pytest.raises(ToolError):
+        tools.get_song("nope")
+
+
+def test_find_problems_spots_placeholders_and_duplicates(tools, engine):
+    a, b = engine.state.tracks(status="written")
+    b.title, b.artist = "Pista 03", a.artist
+    engine.state.save(b)
+    found = tools.find_problems()
+    assert found["placeholder_titles"]["count"] == 1
+    a2 = engine.state.get(a.video_id)
+    a2.title = a.title
+    b.title = a.title
+    engine.state.save(b)
+    dup = tools.find_problems("duplicates")["duplicates"]
+    assert len(dup) == 1 and len(dup[0]["songs"]) == 2
+    with pytest.raises(ToolError):
+        tools.find_problems("nonsense")
+
+
+def test_edit_needs_a_plan_then_confirm_and_can_be_undone(tools, engine):
+    t = engine.state.tracks(status="written")[0]
+    old_file = Path(t.output_path)
+    plan = tools.plan_edit_songs([{"id": t.video_id, "title": "New Name", "genre": "Jazz"}])
+    assert plan["changes"][0]["after"] == {"title": "New Name", "genre": "Jazz"}
+    assert old_file.exists()  # a plan changes nothing
+    with pytest.raises(ToolError, match="confirm"):
+        tools.apply_plan(plan["plan_id"])
+    res = tools.apply_plan(plan["plan_id"], confirm=True)
+    new = engine.state.get(t.video_id)
+    assert new.title == "New Name" and new.genre == "Jazz"
+    assert Path(new.output_path).exists() and not old_file.exists()
+    with pytest.raises(ToolError):  # a plan can be applied only once
+        tools.apply_plan(plan["plan_id"], confirm=True)
+    tools.undo(res["undo_id"])
+    back = engine.state.get(t.video_id)
+    assert back.title == t.title and Path(back.output_path).exists()
+    with pytest.raises(ToolError, match="Already"):
+        tools.undo(res["undo_id"])
+
+
+def test_bad_edits_are_refused(tools, engine):
+    t = engine.state.tracks(status="written")[0]
+    with pytest.raises(ToolError, match="cannot be edited"):
+        tools.plan_edit_songs([{"id": t.video_id, "output_path": "/etc/passwd"}])
+    with pytest.raises(ToolError, match="Unknown genre"):
+        tools.plan_edit_songs([{"id": t.video_id, "genre": "Polka"}])
+    assert tools.plan_edit_songs([{"id": t.video_id, "title": t.title}])["plan_id"] is None
+
+
+def test_merge_artists_plan(tools, engine):
+    a, b = engine.state.tracks(status="written")
+    plan = tools.plan_merge_artists([b.artist], a.artist)
+    assert plan["songs_affected"] == 1
+    tools.apply_plan(plan["plan_id"], confirm=True)
+    assert engine.state.get(b.video_id).artist == a.artist
+
+
+def test_delete_goes_to_trash_and_can_be_restored(tools, engine):
+    t = engine.state.tracks(status="written")[0]
+    f = Path(t.output_path)
+    plan = tools.plan_delete_songs([t.video_id], "test")
+    res = tools.apply_plan(plan["plan_id"], confirm=True)
+    assert not f.exists() and Path(res["trash"]).exists()
+    with pytest.raises(KeyError):
+        engine.state.get(t.video_id)
+    tools.undo(res["undo_id"])
+    assert f.exists() and engine.state.get(t.video_id).status == "written"
+
+
+def test_songs_still_in_a_playlist_are_not_deleted(engine, settings):
+    settings.auto_approve = 0.5
+    engine.add_playlist(URL)
+    engine.run()
+    t = LibraryTools(engine)
+    sid = engine.state.tracks(status="written")[0].video_id
+    plan = t.plan_delete_songs([sid])
+    assert plan["plan_id"] is None and plan["refused"]
+
+
+def test_server_exposes_only_reading_tools_when_read_only(engine):
+    async def names(read_only):
+        server = mcp_server.build_server(engine, read_only=read_only)
+        return {t.name for t in await server.list_tools()}
+
+    ro = asyncio.run(names(True))
+    full = asyncio.run(names(False))
+    assert ro == set(mcp_server.READ_TOOLS)
+    assert {"apply_plan", "plan_edit_songs", "undo", "start_sync"} <= full
+    assert not any("credential" in n or "env" in n.split("_") for n in full)

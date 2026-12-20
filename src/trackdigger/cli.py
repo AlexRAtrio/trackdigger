@@ -17,6 +17,13 @@ def _engine(settings: Settings):
     return Engine(settings)
 
 
+def cmd_mcp(args, settings: Settings) -> int:
+    from .mcp_server import run
+
+    run(settings, read_only=args.read_only)
+    return 0
+
+
 def cmd_ui(args, settings: Settings) -> int:
     from .web.app import serve
 
@@ -159,6 +166,10 @@ def build_parser() -> argparse.ArgumentParser:
     ui.add_argument("--port", type=int, default=8765)
     ui.add_argument("--no-browser", action="store_true")
     ui.set_defaults(func=cmd_ui)
+
+    mcp = sub.add_parser("mcp", help="run the MCP server so Claude can look after the library")
+    mcp.add_argument("--read-only", action="store_true", help="only the tools that read")
+    mcp.set_defaults(func=cmd_mcp)
 
     add = sub.add_parser("add", help="add playlist URLs to sync")
     add.add_argument("urls", nargs="+")

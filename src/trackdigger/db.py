@@ -334,6 +334,7 @@ class State:
         safe = "".join(c if c.isalnum() else "-" for c in reason)[:30]
         dest = folder / f"state-{stamp}-{safe}.sqlite"
         with self.lock:
+            self.conn.commit()  # a half-finished transaction would stall the copy
             target = sqlite3.connect(dest)
             try:
                 self.conn.backup(target)
