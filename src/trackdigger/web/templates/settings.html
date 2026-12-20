@@ -24,6 +24,10 @@
       <input name="min_album_songs" type="number" min="1" max="50" step="1" value="{{ settings.min_album_songs }}">
     </div>
     <div>
+      <label>Songs downloading at the same time (1–8)</label>
+      <input name="parallel_downloads" type="number" min="1" max="8" step="1" value="{{ settings.parallel_downloads }}">
+    </div>
+    <div>
       <label>Write without review at this confidence (0–1)</label>
       <input name="auto_approve" type="number" min="0" max="1" step="0.05" value="{{ settings.auto_approve }}">
     </div>

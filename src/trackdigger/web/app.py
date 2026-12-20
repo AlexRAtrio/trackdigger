@@ -24,8 +24,9 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .. import __version__, ai, artistpics, discovery, funnel, importer, library, tidy
+from .. import __version__, ai, artistpics, discovery, funnel, importer, library, replace, tidy
 from ..config import Settings, save_settings
+from ..db import now
 from ..phonesync import (
     Status,
     Syncthing,
@@ -207,10 +208,24 @@ def create_app(
             "review.html",
             tracks=e.state.tracks(status=("review", "approved")),
             suggested=e.state.with_suggestions(),
+            lost=replace.to_check(e),
             mixes=[
                 {**m, "track": e.state.get(m["video_id"])} for m in e.state.mixes(status="review")
             ],
         )
+
+    @app.post("/replace/{video_id}")
+    def replace_choose(video_id: str, chosen: str = Form("")):
+        """Use another upload of a song whose video is gone (empty: none of them fit)."""
+        e = eng()
+        if replace.get(e, video_id) is None:
+            raise HTTPException(404)
+        replace.choose(e, video_id, chosen or None)
+        if chosen and not e.job.running:
+            t = e.state.get(video_id)
+            job = e.job = Job(running=True)
+            threading.Thread(target=_safe_fetch, args=(e, [t], job), daemon=True).start()
+        return RedirectResponse("/review#lost", status_code=303)
 
     # mixes -----------------------------------------------------------------------------
 
@@ -670,6 +685,7 @@ def create_app(
             request,
             "discover.html",
             questions=discovery.pending(eng()),
+            queued=[eng().state.get_playlist(i) for i in discovery.queued(eng())],
             watch=WATCH,
             watching=eng().settings.watch_youtube and bool(eng().settings.cookies_spec()),
         )
@@ -712,9 +728,8 @@ def create_app(
             playlist_id = discovery.answer(e, kind, ident, choice)
         except (KeyError, ValueError):
             raise HTTPException(404) from None
-        if playlist_id is not None and not e.job.running:
-            job = e.job = Job(running=True)
-            threading.Thread(target=_safe_run, args=(e, [playlist_id], job), daemon=True).start()
+        if playlist_id is not None:
+            _start_queued(e)  # now, or as soon as the sync that is running has finished
         if "application/json" in request.headers.get("accept", ""):
             return {"ok": True}
         return RedirectResponse(_local(back), status_code=303)
@@ -804,6 +819,7 @@ def create_app(
         cookies_profile: str = Form(""),
         auto_approve: float = Form(0.85),
         min_album_songs: int = Form(2),
+        parallel_downloads: int = Form(4),
         suggest_silence: bool = Form(False),
         suggest_sponsorblock: bool = Form(False),
         lastfm_key: str | None = Form(None),
@@ -818,6 +834,7 @@ def create_app(
         s.cookies_profile = cookies_profile.strip()
         s.auto_approve = min(max(auto_approve, 0.0), 1.0)
         s.min_album_songs = max(1, min_album_songs)
+        s.parallel_downloads = min(max(parallel_downloads, 1), 8)
         s.suggest_silence = suggest_silence
         s.suggest_sponsorblock = suggest_sponsorblock
         if lastfm_key is not None:  # the field is hidden while Recommendations are parked
@@ -837,6 +854,37 @@ def _safe_run(engine: Engine, ids: list[int] | None, job: Job) -> None:
     except RuntimeError as e:
         engine.job.say(str(e))
         engine.job.running = False
+        return
+    if not job.stop_requested:  # a yes from Discover is used up once its playlist has synced
+        done = ids if ids is not None else [p.id for p in engine.state.playlists()]
+        discovery.downloaded(engine, done)
+
+
+def _safe_fetch(engine: Engine, tracks: list, job: Job) -> None:
+    job.label, job.started_at = "Download", now()
+    try:
+        engine.fetch(tracks, job)
+    except Exception as e:  # noqa: BLE001 - shown in the job box
+        job.say(str(e))
+    finally:
+        job.running = False
+        job.finished_at = now()
+
+
+_QUEUE_LOCK = threading.Lock()
+
+
+def _start_queued(engine: Engine) -> bool:
+    """Download the playlists you said yes to, unless something else is running."""
+    with _QUEUE_LOCK:
+        if engine.job.running:
+            return False
+        ids = discovery.queued(engine)
+        if not ids:
+            return False
+        job = engine.job = Job(running=True)
+        threading.Thread(target=_safe_run, args=(engine, ids, job), daemon=True).start()
+        return True
 
 
 def _safe_genres(engine: Engine, job: Job) -> None:
@@ -962,25 +1010,41 @@ def serve(
             print("Tailscale Funnel off. TrackDigger stopped.")
 
 
-WATCH: dict = {"last": None, "error": None}
+WATCH: dict = {"last": None, "error": None, "fails": {}}
 
 
 def _scan_youtube(engine: Engine) -> None:
     try:
         result = discovery.scan(engine)
-        WATCH["error"] = result["error"]
+        error = result["error"]
+        # YouTube now and then says a playlist "does not exist" and is fine the next time:
+        # only speak up when the same playlist fails twice in a row.
+        failed = result.get("failed_playlists") or {}
+        fails = WATCH["fails"] = {name: WATCH["fails"].get(name, 0) + 1 for name in failed}
+        stuck = [name for name, n in fails.items() if n >= 2]
+        if not error and stuck:
+            error = f"{stuck[0]}: {failed[stuck[0]]}"
+        WATCH["error"] = error
     except Exception as e:  # noqa: BLE001 - shown on the Discover page
         WATCH["error"] = str(e)
     WATCH["last"] = time.strftime("%H:%M")
 
 
-def _watch_youtube(engine: Engine, every: float = 30 * 60) -> None:
-    """Look at your YouTube account now and then (not when watching is off or no browser set)."""
+def _watch_youtube(engine: Engine, every: float = 30 * 60, tick: float = 60) -> None:
+    """Look at your YouTube account now and then (not when watching is off or no browser set),
+    and start the downloads you said yes to whenever nothing else is running."""
     time.sleep(45)
+    last_scan = 0.0
     while True:
-        if engine.settings.watch_youtube and engine.settings.cookies_spec():
-            _scan_youtube(engine)
-        time.sleep(every)
+        try:
+            _start_queued(engine)
+        except Exception:  # noqa: BLE001 - try again next minute
+            logging.getLogger(__name__).debug("queued downloads failed", exc_info=True)
+        if time.time() - last_scan >= every:
+            last_scan = time.time()
+            if engine.settings.watch_youtube and engine.settings.cookies_spec():
+                _scan_youtube(engine)
+        time.sleep(tick)
 
 
 def _keep_phone_index(engine: Engine, every: float = 15.0) -> None:

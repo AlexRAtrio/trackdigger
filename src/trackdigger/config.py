@@ -48,6 +48,8 @@ class Settings:
     auto_funnel: bool = True
     # Before a song goes to Review, let the AI read its video title; Review only if it is unsure.
     ai_before_review: bool = True
+    # How many songs download at the same time during a sync (1 = one after another).
+    parallel_downloads: int = 4
     # Look at your YouTube account every 30 minutes for new playlists and songs (asks first).
     watch_youtube: bool = True
     # Secret part of the outside address (/mcp/<token>), made on first start. Only that path

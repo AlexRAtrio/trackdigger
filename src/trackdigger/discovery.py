@@ -67,13 +67,21 @@ def scan(engine: Engine) -> dict:
                         (pl["title"], pl.get("count"), pl["id"]),
                     )
     unwatched = {r["playlist_id"] for r in st._all("SELECT playlist_id FROM unwatched_playlists")}
+    waiting = set(queued(engine))
+    result["failed_playlists"] = {}
     for p in st.playlists():
         if p.id in unwatched:
             continue
+        if p.id in waiting:  # you already said yes: it downloads as soon as it is its turn
+            with st.tx() as c:
+                c.execute(
+                    "DELETE FROM new_batches WHERE playlist_id = ? AND status = 'pending'", (p.id,)
+                )
+            continue
         try:
             listing = engine.backend.list_playlist(p.url, engine.settings.cookies_spec())
-        except Exception as e:  # noqa: BLE001
-            result["error"] = result["error"] or f"{p.title or p.url}: {e}"
+        except Exception as e:  # noqa: BLE001 - YouTube sometimes fails once; see _scan_youtube
+            result["failed_playlists"][p.title or p.url] = str(e)
             continue
         have = {
             r["video_id"]
@@ -178,6 +186,7 @@ def answer(engine: Engine, kind: str, ident: str, choice: str) -> int | None:
             c.execute("UPDATE yt_playlists SET decision = 'watch' WHERE yt_id = ?", (ident,))
             c.execute("DELETE FROM unwatched_playlists WHERE playlist_id = ?", (pl.id,))
         if choice == "all":
+            _queue(st, pl.id)
             return pl.id
         # only what you add from now on: record today's songs as known, without downloading
         listing = engine.backend.list_playlist(pl.url, engine.settings.cookies_spec())
@@ -205,8 +214,40 @@ def answer(engine: Engine, kind: str, ident: str, choice: str) -> int | None:
                 c.execute("DELETE FROM new_batches WHERE id = ?", (row["id"],))
             return None
         if choice == "download":
+            _queue(st, row["playlist_id"])
             with st.tx() as c:
-                c.execute("UPDATE new_batches SET status = 'approved' WHERE id = ?", (row["id"],))
+                c.execute("DELETE FROM new_batches WHERE id = ?", (row["id"],))
             return row["playlist_id"]
         raise ValueError(choice)
     raise ValueError(kind)
+
+
+def _queue(st, playlist_id: int) -> None:
+    """Remember a yes until that playlist has been downloaded (it survives restarts)."""
+    with st.tx() as c:
+        c.execute(
+            "DELETE FROM new_batches WHERE playlist_id = ? AND status = 'approved'", (playlist_id,)
+        )
+        c.execute(
+            "INSERT INTO new_batches (playlist_id, video_ids, titles, status, created_at) "
+            "VALUES (?, '[]', '[]', 'approved', ?)",
+            (playlist_id, now()),
+        )
+
+
+def queued(engine: Engine) -> list[int]:
+    """Playlists you said yes to that have not been downloaded yet, oldest yes first."""
+    rows = engine.state._all(
+        "SELECT playlist_id, MIN(id) AS first FROM new_batches WHERE status = 'approved' "
+        "GROUP BY playlist_id ORDER BY first"
+    )
+    return [r["playlist_id"] for r in rows]
+
+
+def downloaded(engine: Engine, playlist_ids: list[int]) -> None:
+    """Those playlists have been synced: their yes is used up."""
+    with engine.state.tx() as c:
+        c.executemany(
+            "DELETE FROM new_batches WHERE playlist_id = ? AND status = 'approved'",
+            [(i,) for i in playlist_ids],
+        )

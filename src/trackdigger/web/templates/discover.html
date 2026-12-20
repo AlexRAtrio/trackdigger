@@ -13,6 +13,13 @@
   </form>
 </div>
 
+{% if queued %}
+<div class="panel">
+  <p><b>Waiting to download</b> (you said yes; they go one after another, even after a restart):
+  {% for p in queued %}{{ p.title or p.url }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+</div>
+{% endif %}
+
 {% if questions %}
   {% for q in questions %}
   <div class="panel">

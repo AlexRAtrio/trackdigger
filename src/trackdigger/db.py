@@ -121,6 +121,14 @@ CREATE TABLE IF NOT EXISTS yt_playlists (
     snooze_until TEXT,
     seen_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS replacements (
+    video_id TEXT PRIMARY KEY,
+    name TEXT,
+    candidates TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL,
+    chosen TEXT,
+    checked_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS new_batches (
     id INTEGER PRIMARY KEY,
     playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,

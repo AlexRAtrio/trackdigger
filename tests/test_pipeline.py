@@ -186,6 +186,7 @@ def test_pause_holds_the_run_until_resumed(engine, backend):
 
 
 def test_stop_keeps_progress_and_the_next_run_continues(engine, backend):
+    engine.settings.parallel_downloads = 1  # one at a time, so "the second" is well defined
     original = backend.download_audio
 
     def stop_on_second(video_id, *a, **k):
@@ -213,6 +214,7 @@ def test_a_setup_problem_stops_the_run_once(engine, backend):
         raise EnvironmentProblem(SOLVER_HINT)
 
     backend.download_audio = broken
+    engine.settings.parallel_downloads = 1
     engine.add_playlist(URL)
     job = engine.run()
     assert len(backend.downloads) == 1

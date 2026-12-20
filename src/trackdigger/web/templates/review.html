@@ -24,6 +24,31 @@
 {% endblock %}
 {% block content %}
 <h1>Review</h1>
+{% if lost %}
+<h2 id="lost">Songs whose video is gone</h2>
+<p class="muted">These videos were deleted or blocked on YouTube. TrackDigger found other uploads that might be the same recording, but isn't sure. Pick the one that is, or say none of them. The song keeps the name of the video in your playlist.</p>
+<div class="panel">
+  <table>
+    {% for x in lost %}
+    <tr>
+      <td><b>{{ x.name }}</b><div class="muted">{{ x.track.error|clean }}</div>
+        <ul style="margin:.3rem 0 0 1rem;padding:0">
+        {% for c in x.candidates %}
+          <li class="row" style="gap:.6rem">
+            <a href="https://www.youtube.com/watch?v={{ c.id }}" target="_blank" rel="noopener">{{ c.title }}</a>
+            <span class="muted">{{ c.channel or "" }}{% if c.duration %} · {{ c.duration|mmss }}{% endif %}</span>
+            <form method="post" action="/replace/{{ x.track.video_id }}"><input type="hidden" name="chosen" value="{{ c.id }}"><button class="small primary">Use this</button></form>
+          </li>
+        {% endfor %}
+        </ul></td>
+      <td class="row" style="justify-content:flex-end;vertical-align:top">
+        <form method="post" action="/replace/{{ x.track.video_id }}"><button class="small">None of these</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
 {% if mixes %}
 <h2>Mixes to split</h2>
 <p class="muted">Long videos that look like several songs. Nothing is cut until you check the cut points and approve them.</p>

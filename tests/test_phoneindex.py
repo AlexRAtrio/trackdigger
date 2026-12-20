@@ -125,6 +125,26 @@ def test_discovery_asks_first_and_only_downloads_after_yes(settings, engine):
         c.execute("UPDATE new_batches SET snooze_until = NULL")
     (batch,) = discovery.pending(engine)
     assert discovery.answer(engine, "batch", str(batch["id"]), "download") == pl.id
+    # a yes given while another sync runs is kept, and the question is not asked again
+    assert discovery.queued(engine) == [pl.id]
+    backend.playlists[pl.url].append({"id": "ddddddddddd", "title": "D - Four"})
+    discovery.scan(engine)
+    assert discovery.pending(engine) == []
+    from trackdigger.pipeline import Job
+    from trackdigger.web.app import _start_queued
+
+    busy = engine.job = Job(running=True)
+    assert _start_queued(engine) is False and discovery.queued(engine) == [pl.id]
+    busy.running = False
+    assert _start_queued(engine) is True
+    import time
+
+    for _ in range(100):
+        if not engine.job.running and not discovery.queued(engine):
+            break
+        time.sleep(0.05)
+    assert discovery.queued(engine) == []
+    assert {"ccccccccccc", "ddddddddddd"} <= set(engine.backend.downloads)
 
 
 def test_stop_watching_ends_the_questions(settings, engine):

@@ -15,11 +15,12 @@ import re
 import shutil
 import threading
 from collections.abc import Callable
+from concurrent.futures import Future
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 
-from . import ai, audio, importer, library, mixsplit, tidy
+from . import ai, audio, importer, library, mixsplit, replace, tidy
 from . import youtube as yt
 from .ai import AIClient, WebSearch, tracklist_prompt
 from .config import Settings
@@ -154,6 +155,7 @@ class Engine:
             try:
                 for pid in ids:
                     self._sync_playlist(pid, job)
+                self._replace_lost(job)
                 # Only songs you approved under Recommendations, never anything else.
                 self.recs.download_approved(job)
                 self._write_approved(job)
@@ -231,6 +233,62 @@ class Engine:
             self._run_lock.release()
         return job
 
+    def _replace_lost(self, job: Job) -> None:
+        """Songs whose video is gone: try another upload of the same recording."""
+        try:
+            ready = replace.run(self, job)
+        except Stopped:
+            raise
+        except Exception:  # noqa: BLE001 - never spoil the sync for this
+            log.debug("Looking for other uploads failed", exc_info=True)
+            return
+        self.fetch(ready, job)
+
+    def fetch(self, tracks: list[Track], job: Job) -> None:
+        """Download and file these songs now, in order. Downloads run a few at a time
+        (settings.parallel_downloads) ahead of the song being named and filed; everything
+        else (names, tags, files, the database) stays one song at a time."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        job.total += len(tracks)
+        n = max(1, min(int(self.settings.parallel_downloads or 1), 8))
+        pool = ThreadPoolExecutor(n, thread_name_prefix="download") if n > 1 else None
+        ahead: dict[str, Future] = {}
+        busy: set[str] = set()
+
+        def start(t: Track) -> None:
+            src = Path(t.source_path) if t.source_path else None
+            if pool is None or t.segment or (src and src.exists()):
+                return
+            source = replace.source_id(self, t)
+            if source in busy:  # the same upload twice: let process() handle the second
+                return
+            busy.add(source)
+            ahead[t.video_id] = pool.submit(self._download, source, job)
+
+        window = 2 * n
+        try:
+            for t in tracks[:window]:
+                start(t)
+            for i, track in enumerate(tracks):
+                job.checkpoint()
+                if i + window < len(tracks):
+                    start(tracks[i + window])
+                track = self.process(track, job, prefetched=ahead.pop(track.video_id, None))
+                if track.status == "approved":  # file it right away, so a stop keeps it
+                    self.write(track, job)
+                job.done += 1
+        finally:
+            if pool is not None:
+                for f in ahead.values():
+                    f.cancel()
+                pool.shutdown(wait=True, cancel_futures=True)
+
+    def _download(self, source: str, job: Job):
+        return self.backend.download_audio(
+            source, self.cache_dir, self.settings.cookies_spec(), progress=job.download_hook
+        )
+
     def _sync_playlist(self, playlist_id: int, job: Job) -> None:
         pl = self.state.get_playlist(playlist_id)
         job.say(f"Listing {pl.title or pl.url}")
@@ -248,33 +306,31 @@ class Engine:
             f"{listing.title or pl.url}: {len(listing.entries)} videos, {len(new)} new"
             + (f", {len(removed)} removed from the playlist (files kept)" if removed else "")
         )
-        todo = self.state.tracks(status=PENDING, playlist_id=playlist_id)
-        job.total += len(todo)
-        for track in todo:
-            job.checkpoint()
-            track = self.process(track, job)
-            if track.status == "approved":  # file it right away, so a stop keeps it
-                self.write(track, job)
-            job.done += 1
+        self.fetch(self.state.tracks(status=PENDING, playlist_id=playlist_id), job)
 
-    def process(self, track: Track, job: Job | None = None) -> Track:
+    def process(
+        self, track: Track, job: Job | None = None, prefetched: Future | None = None
+    ) -> Track:
         """Download, match and pre-mark one track. Failures are recorded and retried next run."""
         job = job or Job()
         try:
             hints: dict = {}
             src = Path(track.source_path) if track.source_path else None
-            if not src or not src.exists():
+            if prefetched is not None or not src or not src.exists():
                 job.say(f"Downloading {track.yt_title}")
-                dl = self.backend.download_audio(
-                    track.video_id,
-                    self.cache_dir,
-                    self.settings.cookies_spec(),
-                    progress=job.download_hook,
+                source = replace.source_id(self, track)
+                dl = (
+                    prefetched.result()  # downloaded in the background (raises its error)
+                    if prefetched is not None
+                    else self._download(source, job)
                 )
                 track.source_path = str(dl.path)
                 track.duration = dl.info.get("duration") or track.duration
-                track.yt_channel = dl.info.get("channel") or track.yt_channel
-                hints = dl.hints
+                if source == track.video_id:
+                    track.yt_channel = dl.info.get("channel") or track.yt_channel
+                    hints = dl.hints
+                else:  # another upload: the name still comes from the lost video only
+                    hints = {k: dl.hints.get(k) for k in ("album", "year", "thumbnail")}
                 track.status = "downloaded"
                 track.error = None
                 self.state.save(track)
@@ -528,7 +584,7 @@ class Engine:
                 reason = f"{b - a:.1f} s of silence at the {where}"
                 out.append({"start": a, "end": b, "reason": reason})
         if self.settings.suggest_sponsorblock:
-            for a, b in self.backend.sponsorblock_segments(track.video_id):
+            for a, b in self.backend.sponsorblock_segments(replace.source_id(self, track)):
                 out.append(
                     {"start": a, "end": b, "reason": "Non-music part reported to SponsorBlock"}
                 )
