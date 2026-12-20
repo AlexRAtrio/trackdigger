@@ -30,12 +30,28 @@ hike, or wherever streaming doesn't reach.
 - **Yours, locally.** A small web UI that runs on your own computer (macOS, Windows, Linux). There's
   no server, no account and no tracking. Your library is an ordinary folder. The **Phone** tab sets up
   [Syncthing](https://syncthing.net) to copy it to your phone ([step by step](docs/phone-sync.md)).
-- **Recommendations, kept apart.** The rest of your albums and popular songs by your artists wait for
-  your approval. Songs by similar artists go to a separate `_recommendations` YouTube playlist to
-  try first. Nothing downloads without your say-so, and a song is never suggested twice.
+- **Long mixes split into songs.** Concerts, full albums and mixes are spotted and cut points are
+  proposed from the video's chapters, its description, a track list in the comments, or the
+  silences. Nothing is cut until you check the cuts on a waveform and approve them
+  ([how](docs/mixes.md)).
+- **Notices new music.** The **Discover** page (and the Mac menu-bar app) spots new playlists in
+  your YouTube account and new songs added to old ones, and asks before downloading anything
+  ([how](docs/discover.md)).
+- **An Android player for it.** A gapless player with artists, albums, genres, your own
+  playlists, lock-screen and Bluetooth controls, an equaliser and a sleep timer
+  ([how](docs/android.md)).
+- **Tidy with AI, or with Claude.** Optional: Claude proposes spelling merges, title fixes and
+  duplicates for you to approve ([how](docs/tidy.md)), and an MCP server lets Claude or any MCP
+  client search and fix the library, always plan first, apply after you agree
+  ([how](docs/mcp.md)).
 
-> **Status:** early. Playlist to library, browsing, phone sync, recommendations and importing an
-> existing music folder work. Coming next: splitting long mixes into tracks.
+> **Status:** a personal project in active use, shared as is. Playlists to library, browsing, mix
+> splitting, Discover, phone sync, the Android player, importing an existing music folder and the
+> Mac menu-bar app all work on the author's Mac and Pixel. Windows and Linux are less tested.
+> Recommendations exist but are switched off by default (`show_recommendations`).
+>
+> TrackDigger is not affiliated with or endorsed by YouTube, Google, Syncthing or any metadata
+> service it uses.
 
 ## Install
 
@@ -154,13 +170,34 @@ Non-music segments: [SponsorBlock](https://sponsor.ajay.app) (CC BY-NC-SA). Buil
 [yt-dlp](https://github.com/yt-dlp/yt-dlp), [ffmpeg](https://ffmpeg.org),
 [mutagen](https://github.com/quodlibet/mutagen), [Syncthing](https://syncthing.net) (for the phone),
 [FastAPI](https://fastapi.tiangolo.com),
-[htmx](https://htmx.org) and [wavesurfer.js](https://wavesurfer.xyz).
+[htmx](https://htmx.org) and [wavesurfer.js](https://wavesurfer.xyz). The
+[Jersey 15](https://fonts.google.com/specimen/Jersey+15) font is under the SIL Open Font License.
+The Android app uses [AndroidX Media3](https://developer.android.com/media/media3), Jetpack Compose
+and kotlinx libraries (Apache 2.0). Artist pictures come from Deezer and Wikipedia.
 
 ## More guides
 
+- [Mac](docs/mac.md): the menu-bar app, starting at login and self-updates.
+- [Discover](docs/discover.md): new playlists and new songs, and replacing lost videos.
+- [Mixes](docs/mixes.md): splitting concerts and mixes into songs.
 - [Phone sync](docs/phone-sync.md): Syncthing step by step, and Wi-Fi versus mobile data.
-- [Recommendations](docs/recommendations.md): what they are, and the Google sign-in setup.
+- [Android](docs/android.md): the player app. [Signing](docs/android-signing.md) for builders.
 - [Import](docs/import.md): copy songs you already have into the library.
+- [Tidy](docs/tidy.md) and [MCP](docs/mcp.md): fixing the library with Claude.
+- [Recommendations](docs/recommendations.md): off by default; what they are and the Google setup.
+
+## Security
+
+- TrackDigger listens on `127.0.0.1` only. The one exception is the MCP connector link
+  (`/mcp/<secret>`), which you can publish through a Tailscale Funnel so the Claude app can reach
+  it. Treat that link like a password: anyone who has it can read and change your library.
+  Turn it off with `--no-mcp` or `mcp_in_ui = false`.
+- Keep `.env` (API keys) and `.credentials` (Google sign-in) out of the library folder if you
+  sync it to other devices, and never commit them. Both are in `.gitignore`.
+- Browser cookies (for private playlists) are read by yt-dlp from your browser at run time and
+  are never stored by TrackDigger.
+- Please report security problems privately (GitHub's "Report a vulnerability" if it is switched on,
+  otherwise contact the author), not in a public issue.
 
 ## Develop
 
