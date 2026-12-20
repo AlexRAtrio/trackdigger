@@ -648,6 +648,16 @@ def create_app(
 
     # YouTube discovery: new playlists and new songs, always asked first ----------------
 
+    @app.post("/quit", response_class=HTMLResponse)
+    def quit_everything():
+        """The Quit button: stop the server (and with it the menu-bar app and the Funnel)."""
+        threading.Timer(0.5, lambda: os.kill(os.getpid(), signal.SIGINT)).start()
+        return HTMLResponse(
+            "<body style='background:#0b0820;color:#fff;font:22px system-ui;display:grid;"
+            "place-items:center;height:100vh'><div>TrackDigger has stopped. "
+            "You can close this tab.</div>"
+        )
+
     @app.get("/discover", response_class=HTMLResponse)
     def discover(request: Request):
         return page(

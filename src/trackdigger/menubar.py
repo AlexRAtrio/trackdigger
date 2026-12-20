@@ -144,6 +144,11 @@ wait();
 def open_starting_page() -> None:
     """Open a tiny local page at once; it jumps to TrackDigger by itself when the server is up."""
     page = Path.home() / ".trackdigger-starting.html"
+    try:
+        if time.time() - page.stat().st_mtime < 120:
+            return  # a tab was opened a moment ago (a restart): never a second one
+    except OSError:
+        pass
     page.write_text(STARTING, encoding="utf-8")
     subprocess.run(["open", str(page)], check=False)
 
@@ -232,10 +237,17 @@ def run(app_program: str | None = None) -> int:
             Clicking the Dock icon opens TrackDigger; Quit there stops everything."""
             try:
                 import objc
-                from AppKit import NSApplication
+                from AppKit import NSApplication, NSImage
+                from Foundation import NSProcessInfo
                 from rumps.rumps import NSApp as Delegate
 
-                NSApplication.sharedApplication().setActivationPolicy_(0)  # a regular app
+                NSProcessInfo.processInfo().setProcessName_("TrackDigger")
+                app = NSApplication.sharedApplication()
+                app.setActivationPolicy_(0)  # a regular app
+                logo = NSImage.alloc().initWithContentsOfFile_(str(ICON.with_name("app-icon.png")))
+                if logo is not None:
+                    app.setApplicationIconImage_(logo)
+                print(f"menu icon file: {ICON} exists={ICON.exists()}", flush=True)
                 menu = self
 
                 def applicationShouldHandleReopen_hasVisibleWindows_(self, app, flag):
@@ -360,6 +372,9 @@ def run(app_program: str | None = None) -> int:
         def refresh(self, _) -> None:
             self.check_item()
             if self.proc and self.proc.poll() is not None:
+                if self.proc.returncode == 0:  # stopped with the Quit button on the web page
+                    PIDS.unlink(missing_ok=True)
+                    rumps.quit_application()
                 self.status.title = "Stopped unexpectedly. See ~/Library/Logs/TrackDigger.log"
                 return
             try:

@@ -150,3 +150,20 @@ def test_recent_page_says_where_songs_went(settings, engine):
     with TestClient(app) as c:
         page = c.get("/discover/recent").text
     assert "Just added" in page and ".mp3" not in page and "✅" in page
+
+
+def test_quit_button_is_local_only(settings, engine, monkeypatch):
+    import os
+
+    from fastapi.testclient import TestClient
+
+    from trackdigger.web.app import create_app
+
+    killed = []
+    monkeypatch.setattr(os, "kill", lambda pid, sig: killed.append(sig))
+    settings.mcp_token = "s3cret"
+    app = create_app(settings, engine=engine, with_mcp=True)
+    with TestClient(app, base_url="http://127.0.0.1:8765") as c:
+        outside = {"Host": "alex-mac.tail1234.ts.net", "X-Forwarded-For": "34.1.2.3"}
+        assert c.post("/quit", headers=outside).status_code == 404
+        assert "stopped" in c.post("/quit").text

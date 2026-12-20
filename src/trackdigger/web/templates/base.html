@@ -23,6 +23,7 @@
     <a href="/import" class="{{ 'active' if here == '/import' }}">Import</a>
     <a href="/phone" class="{{ 'active' if here == '/phone' }}">Phone</a>
     <a href="/settings" class="{{ 'active' if here == '/settings' }}">Settings</a>
+    <form method="post" action="/quit" style="display:inline" onsubmit="return confirm('Quit TrackDigger? This stops everything, including the phone link.')"><button class="small danger" title="Stop TrackDigger completely">Quit</button></form>
   </nav>
 </header>
 <main>
