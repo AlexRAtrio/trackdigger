@@ -129,6 +129,25 @@ def install_update(latest: str) -> bool:
     return r.returncode == 0
 
 
+STARTING = """<!doctype html><meta charset="utf-8"><title>TrackDigger</title>
+<body style="background:#0b0820;color:#fff;font:22px system-ui;display:grid;place-items:center;height:100vh">
+<div>Starting TrackDigger&hellip;</div>
+<script>
+async function wait() {
+  try { await fetch("http://127.0.0.1:%d/discover/pending.json", {mode: "no-cors"}); location = "http://127.0.0.1:%d/"; }
+  catch (e) { setTimeout(wait, 700); }
+}
+wait();
+</script>""" % (PORT, PORT)
+
+
+def open_starting_page() -> None:
+    """Open a tiny local page at once; it jumps to TrackDigger by itself when the server is up."""
+    page = Path.home() / ".trackdigger-starting.html"
+    page.write_text(STARTING, encoding="utf-8")
+    subprocess.run(["open", str(page)], check=False)
+
+
 def login_item_on() -> bool:
     return AGENT.exists()
 
@@ -179,6 +198,8 @@ def run(app_program: str | None = None) -> int:
                 rumps.MenuItem("Check for updates", callback=self.update_now),
                 rumps.MenuItem("Quit TrackDigger", callback=self.quit),
             ]
+            self.opened = True  # the "starting" page below takes you to TrackDigger itself
+            open_starting_page()
             self.start_server()
             self.update_now(quiet=True)  # look for a newer version right away, in the background
 
