@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS tracks (
     origin TEXT NOT NULL DEFAULT 'playlist',
     genre TEXT,
     segment TEXT,
+    pre_mix TEXT,
     added_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -80,6 +81,15 @@ CREATE TABLE IF NOT EXISTS mixes (
     parts TEXT NOT NULL,
     hint TEXT,
     status TEXT NOT NULL DEFAULT 'review',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_fixes (
+    id INTEGER PRIMARY KEY,
+    video_id TEXT NOT NULL,
+    before TEXT NOT NULL,
+    after TEXT NOT NULL,
+    reason TEXT,
+    undone INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS ai_proposals (
@@ -188,6 +198,7 @@ TRACK_FIELDS = (
     "origin",
     "genre",
     "segment",
+    "pre_mix",
     "added_at",
     "updated_at",
 )
@@ -231,6 +242,9 @@ class Track:
     genre: str | None = None
     # A part of a long mix: [start, end] seconds in the mix's audio (source_path is shared).
     segment: list[float] | None = None
+    # Filed in a genre mix because its artist has only a few songs: the album fields it had
+    # before ({"album", "album_artist", "release_type", "track_no"}), to restore them later.
+    pre_mix: dict | None = None
     added_at: str = field(default_factory=now)
     updated_at: str = field(default_factory=now)
 
@@ -246,6 +260,7 @@ class Track:
         data["suggestions"] = json.loads(data.get("suggestions") or "[]")
         data["edited"] = bool(data.get("edited"))
         data["segment"] = json.loads(data["segment"]) if data.get("segment") else None
+        data["pre_mix"] = json.loads(data["pre_mix"]) if data.get("pre_mix") else None
         return cls(**data)
 
     def to_row(self) -> dict:
@@ -255,6 +270,7 @@ class Track:
         data["suggestions"] = json.dumps(self.suggestions)
         data["edited"] = int(self.edited)
         data["segment"] = json.dumps(self.segment) if self.segment else None
+        data["pre_mix"] = json.dumps(self.pre_mix) if self.pre_mix else None
         return data
 
 
@@ -317,6 +333,8 @@ class State:
                 self.conn.execute("ALTER TABLE tracks ADD COLUMN genre TEXT")
             if "segment" not in cols:
                 self.conn.execute("ALTER TABLE tracks ADD COLUMN segment TEXT")
+            if "pre_mix" not in cols:
+                self.conn.execute("ALTER TABLE tracks ADD COLUMN pre_mix TEXT")
             pl_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(playlists)")}
             if "rec_playlist_id" not in pl_cols:
                 self.conn.execute("ALTER TABLE playlists ADD COLUMN rec_playlist_id TEXT")
@@ -690,6 +708,29 @@ class State:
             self.conn.execute(
                 "UPDATE phone_reports SET status = ? WHERE id = ?", (status, report_id)
             )
+
+    def add_ai_fix(self, video_id: str, before: dict, after: dict, reason: str | None) -> None:
+        """Log a change the AI check made by itself, so it can be shown and undone."""
+        with self.lock, self.conn:
+            self.conn.execute(
+                "INSERT INTO ai_fixes (video_id, before, after, reason, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (video_id, json.dumps(before), json.dumps(after), reason, now()),
+            )
+
+    def ai_fixes(self, video_id: str | None = None, limit: int = 200) -> list[dict]:
+        sql = "SELECT * FROM ai_fixes WHERE undone = 0" + (" AND video_id = ?" if video_id else "")
+        rows = self._all(
+            sql + " ORDER BY id DESC LIMIT ?", (video_id, limit) if video_id else (limit,)
+        )
+        return [
+            {**dict(r), "before": json.loads(r["before"]), "after": json.loads(r["after"])}
+            for r in rows
+        ]
+
+    def undo_ai_fix(self, fix_id: int) -> None:
+        with self.lock, self.conn:
+            self.conn.execute("UPDATE ai_fixes SET undone = 1 WHERE id = ?", (fix_id,))
 
     def add_ai_proposal(self, kind: str, payload: dict, reason: str) -> bool:
         """Store a proposal. The same proposal (even one you rejected) is never stored twice."""

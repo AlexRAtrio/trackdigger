@@ -76,7 +76,7 @@ def test_proposals_are_stored_but_change_nothing_until_applied(engine, filed):
 
     engine.ai = ai.AIClient(key="sk-test", client=fake_client(handler))
     job = engine.ai_tidy(Job())
-    assert job.total == 2 and job.unit == "requests" and len(seen) == 2
+    assert job.total == 3 and job.unit == "requests" and len(seen) == 3
     kinds = sorted(p["kind"] for p in engine.state.ai_proposals())
     assert kinds == ["duplicate", "fix"]  # the artist group had no real variant besides "keep"
     assert all(p.exists() for p in before)
@@ -164,9 +164,9 @@ def test_state_backups_are_consistent_rate_limited_and_pruned(engine):
 
 def _namer(answer):
     def handler(request):
-        return httpx.Response(
-            200, json={"content": [{"type": "tool_use", "name": "name_song", "input": answer}]}
-        )
+        song = {"n": 1, "genre": "Country", **answer}
+        body = {"type": "tool_use", "name": "check_songs", "input": {"songs": [song]}}
+        return httpx.Response(200, json={"content": [body]})
 
     return handler
 
@@ -202,3 +202,66 @@ def test_ai_unsure_or_inventing_still_goes_to_review(settings, engine):
     engine.add_playlist(url)
     engine.run()
     assert {engine.state.get(v).status for v in ("yyyyyyyyyyy", "xxxxxxxxxxx")} == {"review"}
+
+
+def test_ai_check_fixes_a_cover_by_itself_logs_it_and_sets_a_genre(settings, engine):
+    url = "https://yt.test/list=A"
+    vid = "cccccccccc1"
+    title = "Runnin' Down a Dream (cover by First to Eleven)"
+    engine.backend.playlists[url] = [{"id": vid, "title": title}]
+    answer = {
+        "artist": "First to Eleven",
+        "title": "Runnin' Down a Dream (Tom Petty cover)",
+        "genre": "Rock",
+        "sure": True,
+        "reason": "cover",
+    }
+    engine.ai = ai.AIClient(key="k", client=fake_client(_namer(answer)))
+    engine.add_playlist(url)
+    engine.run()
+    t = engine.state.get(vid)
+    assert (t.artist, t.title, t.genre) == answer_tuple(answer)
+    assert t.status == "written"
+    fix = engine.state.ai_fixes(vid)[0]
+    assert fix["after"]["artist"] == "First to Eleven"
+    # one song by this artist: filed in the Rock mix, its own album details kept aside
+    assert t.release_type == "mix" and t.album == "Rock Mix" and t.album_artist == "Various Artists"
+    assert Path(t.output_path).parent.name == "Rock Mix"
+
+
+def answer_tuple(a):
+    return (a["artist"], a["title"], a["genre"])
+
+
+def test_small_artists_leave_the_genre_mix_when_they_grow(engine, filed, settings):
+    t = filed[0]
+    engine.update(t.video_id, fields={"genre": "Jazz"})
+    engine.regroup()
+    t = engine.state.get(t.video_id)
+    assert t.album_artist == "Various Artists" and "Mixes" in Path(t.output_path).parts
+    settings.small_artist_songs = 0  # e.g. the artist now has more songs than the limit
+    engine.regroup()
+    t = engine.state.get(t.video_id)
+    assert t.pre_mix is None and t.release_type != "mix"
+    assert "Mixes" not in Path(t.output_path).parts
+
+
+def test_undoing_an_ai_fix_puts_the_old_name_back(settings, engine):
+    from fastapi.testclient import TestClient
+
+    from trackdigger.web.app import create_app
+
+    url = "https://yt.test/list=A"
+    vid = "cccccccccc2"
+    engine.backend.playlists[url] = [{"id": vid, "title": "Toes HD Zac Brown Band"}]
+    answer = {"artist": "Zac Brown Band", "title": "Toes", "sure": True, "reason": "clear"}
+    engine.ai = ai.AIClient(key="k", client=fake_client(_namer(answer)))
+    engine.add_playlist(url)
+    engine.run()
+    fix = engine.state.ai_fixes(vid)[0]
+    client = TestClient(create_app(settings, engine=engine))
+    assert "Claude changed this song" in client.get(f"/track/{vid}").text
+    client.post(f"/track/{vid}/undo-ai/{fix['id']}")
+    t = engine.state.get(vid)
+    assert t.artist == fix["before"]["artist"] and t.edited
+    assert engine.state.ai_fixes(vid) == []

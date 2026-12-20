@@ -9,6 +9,11 @@ files, tagged and filed as `Artist/Album (Year)/NN - Title.mp3` with album cover
 player on any device can play them without an internet connection: on a long flight, on a
 hike, or wherever streaming doesn't reach.
 
+<p align="center">
+  <img src="docs/screenshots/web-playlists.jpg" alt="The TrackDigger web UI" width="72%">
+  <img src="docs/screenshots/android-now-playing.jpg" alt="The Android player" width="22%">
+</p>
+
 - **Playlists in, tidy library out.** Paste a playlist link. TrackDigger downloads each song's
   audio, works out the real artist, title, album, year and track number, embeds the cover and
   files it.

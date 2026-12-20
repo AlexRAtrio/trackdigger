@@ -14,9 +14,14 @@
     <span class="muted">Model <code>{{ ai_model }}</code> ·
       {% if ai_ready %}<b class="conf high">key found</b> <span style="font-size:.8rem">({{ ai_source }})</span>
       {% else %}<b class="conf low">no API key</b>
-        <span style="font-size:.8rem">Put <code>ANTHROPIC_API_KEY=...</code> in a <code>.env</code> file in the folder where you run <code>trackdigger</code>, or in <code>{{ env_path }}</code>.</span>{% endif %}
+        <span style="font-size:.8rem">Paste it below.</span>{% endif %}
     </span>
   </div>
+  <form method="post" action="/settings/key" class="row" style="margin-top:.6rem">
+    <input type="hidden" name="back" value="/tidy">
+    <input name="anthropic_key" type="password" autocomplete="off" placeholder="{{ 'Replace the Anthropic API key' if ai_ready else 'Paste your Anthropic API key (sk-ant-...)' }}" class="grow">
+    <button>Save key</button>
+  </form>
   {% include "_job.html" %}
 </div>
 

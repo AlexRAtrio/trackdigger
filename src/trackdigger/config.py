@@ -35,6 +35,11 @@ class Settings:
     # An album gets its own folder once you have this many of its songs; fewer sit directly
     # in the artist's folder.
     min_album_songs: int = 2
+    # Artists with this many songs or fewer are filed in a shared "<Genre> Mix" folder
+    # (album artist "Various Artists") instead of a folder of their own. 0 turns this off.
+    small_artist_songs: int = 3
+    # Set after the library has been re-filed by an update's new folder rules.
+    library_refiled: int = 0
     # Videos at least this long are treated as mixes to split (you approve every cut).
     mix_min_minutes: float = 20.0
     # Suggest (never apply) trims for long silences and SponsorBlock's non-music parts.
@@ -46,7 +51,8 @@ class Settings:
     mcp_in_ui: bool = True
     # Turn the Tailscale Funnel for /mcp/<token> on at start and off at exit (needs Tailscale).
     auto_funnel: bool = True
-    # Before a song goes to Review, let the AI read its video title; Review only if it is unsure.
+    # Let the AI check every new song's artist, title and genre against its video title. A fix
+    # it is sure of is applied (and can be undone on the song's page); unsure songs go to Review.
     ai_before_review: bool = True
     # How many songs download at the same time during a sync (1 = one after another).
     parallel_downloads: int = 4

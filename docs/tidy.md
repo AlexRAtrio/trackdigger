@@ -39,3 +39,17 @@ the automatic guess). The song is filed without Review only if the model says it
 every word of its answer is written in the video title or channel, so it can tidy a name but
 never invent one. Otherwise the song waits in Review as before. Such songs show "+ AI" as their
 source. No key, or `ai_before_review = false` in the settings file: straight to Review.
+
+## Every new song is checked too
+
+With a key, each newly downloaded song is checked against its video title before it is filed:
+artist and title (swapped names, leftovers, typos of an artist you already have, covers written
+as "Song (Original Artist cover)") and a genre when the artist has none. A fix the model is sure
+of is applied by itself and logged; the song's page shows what changed, with an Undo button.
+Unsure songs go to Review as before. Turn it off with `ai_before_review = false`.
+
+The Tidy page's "Look for clean-ups" runs the same check over the whole library, but there it
+only proposes: you approve each change.
+
+Paste the key on the Tidy or Settings page; it is saved in TrackDigger's settings folder. A
+`.env` in the folder you run TrackDigger from, or in the library folder, works too.

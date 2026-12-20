@@ -111,6 +111,8 @@ class Engine:
     ):
         self.settings = settings
         self.library = settings.library
+        if self.library not in ai.EXTRA_DIRS:
+            ai.EXTRA_DIRS.append(self.library)  # a .env in the library folder is found too
         self.state = state or State.for_library(self.library)
         self.http = http or Http(cache_dir=self.library / ".trackdigger" / "http-cache")
         self.backend = backend
@@ -170,6 +172,24 @@ class Engine:
                 f"Done. {c['written']} in library, {c['review']} waiting for review, "
                 f"{c['failed']} failed."
             )
+        finally:
+            job.running = False
+            job.finished_at = now()
+            self._run_lock.release()
+        return job
+
+    def refile(self, job: Job | None = None) -> Job:
+        """Move filed songs to where the folder rules put them now, as a run of its own."""
+        if not self._run_lock.acquire(blocking=False):
+            raise RuntimeError("A run is already in progress")
+        job = self.job = job or Job()
+        job.label, job.running, job.started_at = "Re-file", True, now()
+        try:
+            moved = self.regroup(job)
+            job.say(f"Re-filed the library: {moved} songs moved.")
+        except Exception as e:  # noqa: BLE001
+            log.debug("Re-file failed", exc_info=True)
+            job.say(f"Re-filing stopped: {e}")
         finally:
             job.running = False
             job.finished_at = now()
@@ -344,7 +364,7 @@ class Engine:
             if not track.cuts and not track.suggestions:
                 track.suggestions = self.suggest(track)
             ok = track.edited or (track.confidence or 0) >= self.settings.auto_approve
-            if not ok and self._ai_name(track, hints, job):
+            if self._ai_check(track, hints, job):
                 ok = True
             track.status = "approved" if ok else "review"
             job.say(
@@ -369,30 +389,87 @@ class Engine:
             job.say(f"  Failed: {track.yt_title}: {e}")
         return self.state.save(track)
 
-    def _ai_name(self, track: Track, hints: dict, job: Job) -> bool:
-        """Before Review: let the AI read the video title. True when it is sure of the name,
-        and every word of that name is written in the video title or channel (it may tidy a
-        name, never invent one). Anything else goes to Review as before."""
-        if not self.settings.ai_before_review or not self.ai.configured:
+    def artist_names(self) -> dict[str, str]:
+        from .titles import normalize
+
+        names: dict[str, str] = {}
+        for t in self.state.tracks(status=("written", "approved")):
+            if t.artist and t.artist != tidy.VARIOUS:
+                names.setdefault(normalize(t.artist), t.artist)
+        return names
+
+    def _similar_artists(
+        self, track: Track, n: int = 15, names: dict[str, str] | None = None
+    ) -> list[str]:
+        """Artists already in the library whose names look like this video's (for spellings)."""
+        from .titles import similarity
+
+        names = names if names is not None else self.artist_names()
+        hay = set(_words(f"{track.yt_title} {track.yt_channel or ''}"))
+        scored = []
+        for name in names.values():
+            words = set(_words(name))
+            overlap = len(words & hay) / len(words) if words else 0
+            score = max(overlap, similarity(name, track.artist or ""))
+            if score >= 0.6:
+                scored.append((score, name))
+        return [name for _, name in sorted(scored, reverse=True)[:n]]
+
+    def _ai_check(self, track: Track, hints: dict, job: Job) -> bool:
+        """Every new song: the AI checks the artist, title and genre against the video title.
+        When it is sure, its fix is applied (and logged, so it can be undone on the song's page)
+        and the song needs no review. It may only use words of the video title or channel, the
+        spelling of an artist already in the library, and the original artist of a cover."""
+        from .metadata.recs import GENRES
+        from .titles import normalize
+
+        if track.edited or not self.settings.ai_before_review or not self.ai.configured:
             return False
+        known = self._similar_artists(track)
         try:
-            got = self.ai.name_song(
-                ai.name_prompt(track.yt_title, track.yt_channel, track.artist, track.title)
-            )
+            got = ai.check_songs(self.ai, ai.check_prompt([(1, track)], GENRES, known))
         except ai.AIError as e:
-            job.say(f"  (AI name check skipped: {e})")
+            job.say(f"  (AI check skipped: {e})")
             return False
-        artist, title = (got.get("artist") or "").strip(), (got.get("title") or "").strip()
-        if not got.get("sure") or not artist or not title:
+        s = next((x for x in got if x.get("n") == 1), None)
+        if not s:
             return False
+        before = {"artist": track.artist, "title": track.title, "genre": track.genre}
+        artist = " ".join(str(s.get("artist") or "").split())
+        title = " ".join(str(s.get("title") or "").split())
+        sure = (
+            bool(s.get("sure")) and artist and title and self._allowed(track, artist, title, known)
+        )
+        if sure and (artist, title) != (track.artist, track.title):
+            self._match(track, hints, query=ParsedTitle(artist, title, how="query"))
+            track.artist, track.title = artist, title
+            track.match_source = f"{track.match_source or 'video title'} + AI"
+        genre = s.get("genre")
+        if (
+            genre in GENRES
+            and not track.genre
+            and not self.state.artist_genres().get(normalize(track.artist))
+        ):
+            track.genre = genre
+        after = {"artist": track.artist, "title": track.title, "genre": track.genre}
+        if after != before:
+            reason = " ".join(str(s.get("reason") or "").split())[:300] or None
+            self.state.add_ai_fix(track.video_id, before, after, reason)
+            job.say(f"  AI check: {track.artist} - {track.title} ({track.genre or 'no genre'})")
+        return bool(sure)
+
+    @staticmethod
+    def _allowed(track: Track, artist: str, title: str, known: list[str]) -> bool:
+        """Every word of the name is in the video title or channel, except an artist spelled as
+        one already in the library, and the original artist inside "(... cover)"."""
+        from .titles import normalize
+
         source = set(_words(f"{track.yt_title} {track.yt_channel or ''}"))
-        if not set(_words(f"{artist} {title}")) <= source:
+        spelled_as_known = normalize(artist) in {normalize(k) for k in known}
+        if not spelled_as_known and not set(_words(artist)) <= source:
             return False
-        self._match(track, hints, query=ParsedTitle(artist, title, how="query"))
-        track.artist, track.title = artist, title
-        track.match_source = f"{track.match_source or 'video title'} + AI"
-        job.say(f"  AI read the name: {artist} - {title}")
-        return True
+        core = re.sub(r"\s*\([^()]*\bcover\)\s*$", "", title, flags=re.I)
+        return bool(core) and set(_words(core)) <= source
 
     # mixes -----------------------------------------------------------------------------
 
@@ -668,6 +745,7 @@ class Engine:
                     else "The downloaded audio is missing; it will be re-downloaded"
                 )
             title = track.title or track.yt_title
+            self._file_small_artist(track, self._artist_counts(extra=track))
             in_folder, track.album, track.year = self._placement(track)
             dest = self._dest(track, in_folder, track.album, track.year)
             dest = library.unique_path(dest, track.video_id)
@@ -894,6 +972,71 @@ class Engine:
         year = min((m.year for m in members if m.year), default=track.year)
         return len(members) >= self.settings.min_album_songs, name, year
 
+    def _artist_counts(self, extra: Track | None = None) -> dict[str, int]:
+        from .titles import normalize
+
+        tracks = {t.video_id: t for t in self.state.tracks(status=("written", "approved"))}
+        if extra is not None:
+            tracks[extra.video_id] = extra
+        counts: dict[str, int] = {}
+        for t in tracks.values():
+            if t.artist:
+                key = normalize(t.artist)
+                counts[key] = counts.get(key, 0) + 1
+        return counts
+
+    def _mix_names(self) -> dict[str, str]:
+        """genre -> the name of the genre mix already in the library ("Citypop Mix"), so new
+        songs join it instead of starting a second folder."""
+        seen: dict[str, dict[str, int]] = {}
+        for t in self.state.tracks(status="written"):
+            if t.release_type == "mix" and t.album_artist == tidy.VARIOUS and t.album:
+                g = self._genre(t)
+                if g and t.album.endswith(" Mix"):
+                    seen.setdefault(g, {}).setdefault(t.album, 0)
+                    seen[g][t.album] += 1
+        return {g: max(names, key=names.get) for g, names in seen.items()}
+
+    def _file_small_artist(
+        self, t: Track, counts: dict[str, int], mix_names: dict[str, str] | None = None
+    ) -> bool:
+        """An artist with only a few songs goes into its genre's mix; once it has more, its
+        songs get their own album details back. True when the track's filing changed."""
+        from .titles import normalize
+
+        limit = self.settings.small_artist_songs
+        if t.release_type == "mix" and not t.pre_mix:
+            return False  # a real mix, or one you filed by hand: never moved
+        genre = self._genre(t)
+        small = (
+            limit > 0
+            and t.artist
+            and t.artist != tidy.VARIOUS
+            and counts.get(normalize(t.artist), 0) <= limit
+            and genre
+        )
+        if small:
+            names = mix_names if mix_names is not None else self._mix_names()
+            mix = names.get(genre) or f"{genre} Mix"
+            if t.pre_mix and t.album == mix:
+                return False
+            if not t.pre_mix:
+                t.pre_mix = {
+                    "album": t.album,
+                    "album_artist": t.album_artist,
+                    "release_type": t.release_type,
+                    "track_no": t.track_no,
+                }
+            t.album, t.album_artist, t.release_type, t.track_no = mix, tidy.VARIOUS, "mix", None
+            return True
+        if t.pre_mix:
+            old = t.pre_mix
+            t.album, t.album_artist = old.get("album"), old.get("album_artist")
+            t.release_type, t.track_no = old.get("release_type"), old.get("track_no")
+            t.pre_mix = None
+            return True
+        return False
+
     def regroup(self, job: Job | None = None, only: set[str] | None = None) -> int:
         """Move filed songs to where the grouping rules now put them (e.g. a second song from an
         album arrived, so both move from the artist's folder into the album's folder). Re-tags
@@ -901,6 +1044,8 @@ class Engine:
         job = job or Job()
         self.state.backup("before-regroup", min_age=60)
         groups = self._groups()
+        counts = self._artist_counts()
+        mix_names = self._mix_names()
         moved = 0
         for t in self.state.tracks(status="written"):
             if only is not None and t.video_id not in only:
@@ -908,9 +1053,11 @@ class Engine:
             old = Path(t.output_path) if t.output_path else None
             if not old or not old.exists():
                 continue
+            refiled = self._file_small_artist(t, counts, mix_names)
             in_folder, album, year = self._placement(t, groups)
             dest = self._dest(t, in_folder, album, year)
-            if only is None and dest == old and album == t.album and year == t.year:
+            same = dest == old and album == t.album and year == t.year and not refiled
+            if only is None and same:
                 continue  # with `only`, the tags are always re-written (a name just changed)
             cover = library.read_cover(old)
             if dest != old:

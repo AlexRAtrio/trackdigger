@@ -24,6 +24,10 @@
       <input name="min_album_songs" type="number" min="1" max="50" step="1" value="{{ settings.min_album_songs }}">
     </div>
     <div>
+      <label>Artists with this many songs or fewer go into a "&lt;Genre&gt; Mix" folder (0 = never)</label>
+      <input name="small_artist_songs" type="number" min="0" max="20" step="1" value="{{ settings.small_artist_songs }}">
+    </div>
+    <div>
       <label>Songs downloading at the same time (1–8)</label>
       <input name="parallel_downloads" type="number" min="1" max="8" step="1" value="{{ settings.parallel_downloads }}">
     </div>
@@ -47,6 +51,13 @@
   <p><label style="display:inline"><input type="checkbox" name="suggest_sponsorblock" value="true" {{ 'checked' if settings.suggest_sponsorblock }}> Suggest cutting non-music parts reported to SponsorBlock (applause, talking, intros)</label></p>
   <button class="primary">Save</button>
 </form>
+
+<h2>Anthropic API key</h2>
+<form method="post" action="/settings/key" class="panel row">
+  <input name="anthropic_key" type="password" autocomplete="off" placeholder="Paste your Anthropic API key (sk-ant-...)" class="grow">
+  <button>Save key</button>
+</form>
+<p class="muted">Used to check every new song's name and genre, and by Tidy. It is saved on this computer only, in TrackDigger's settings folder, never in the library.</p>
 {% if mcp_on %}
 <div class="panel">
   <h2>Claude</h2>

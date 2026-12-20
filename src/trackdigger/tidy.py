@@ -35,7 +35,7 @@ def find(engine: Engine, job: Job) -> int:
     if not engine.ai.configured:
         raise ai.AIError(
             "No Anthropic API key found. Put ANTHROPIC_API_KEY=... in a .env file next to "
-            f"your .credentials (for example {ai.env_paths()[-1]})."
+            f"your .credentials (for example {ai.config_env()}), or paste it in Settings."
         )
     tracks = [
         t
@@ -53,7 +53,12 @@ def find(engine: Engine, job: Job) -> int:
     names = sorted(counts.items(), key=lambda kv: (normalize(kv[0]), kv[0]))
     chunks = [names[i : i + ai.ARTIST_BATCH] for i in range(0, len(names), ai.ARTIST_BATCH)]
     songs = [tracks[i : i + ai.BATCH] for i in range(0, len(tracks), ai.BATCH)]
-    job.total, job.done, job.unit = len(chunks) + len(songs), 0, "requests"
+    checks = [
+        tracks[i : i + ai.CHECK_BATCH]
+        for i in range(0, len(tracks), ai.CHECK_BATCH)
+        if engine.settings.ai_before_review
+    ]
+    job.total, job.done, job.unit = len(chunks) + len(songs) + len(checks), 0, "requests"
     job.say(
         f"Checking {len(names)} artist names and {len(tracks)} songs with {engine.ai.model}, "
         f"in {job.total} requests."
@@ -120,7 +125,69 @@ def find(engine: Engine, job: Job) -> int:
                     "duplicate", payload, _clean(d.get("reason")) or "Same recording"
                 )
         job.done += 1
+    # 3. every song checked against its video title: names, covers and genres
+    new += _check(engine, job, ai.sorted_by_name(tracks))
     job.say(f"{new} new proposals. Nothing has changed yet: review them on this page.")
+    return new
+
+
+def _check(engine: Engine, job: Job, tracks: list[Track]) -> int:
+    from .metadata.recs import GENRES
+
+    if not engine.settings.ai_before_review:
+        return 0
+    new = 0
+    artist_genres = engine.state.artist_genres()
+    names = engine.artist_names()
+    for i in range(0, len(tracks), ai.CHECK_BATCH):
+        job.checkpoint()
+        batch = tracks[i : i + ai.CHECK_BATCH]
+        known = sorted({a for t in batch for a in engine._similar_artists(t, 3, names)})
+        rows = list(enumerate(batch, 1))
+        try:
+            got = ai.check_songs(engine.ai, ai.check_prompt(rows, GENRES, known))
+        except ai.AIError as e:
+            job.say(f"  A check request failed: {e}")
+            job.done += 1
+            continue
+        by_n = dict(rows)
+        for s in got:
+            t = by_n.get(s.get("n"))
+            if not t or t.origin == "import" and not t.yt_title:
+                continue
+            change: dict[str, str] = {}
+            artist, title = _clean(s.get("artist")), _clean(s.get("title"))
+            if (
+                s.get("sure")
+                and artist
+                and title
+                and t.release_type != "mix"
+                and engine._allowed(t, artist, title, known)
+            ):
+                if artist != (t.artist or ""):
+                    change["artist"] = artist
+                if title != (t.title or t.yt_title or ""):
+                    change["title"] = title
+            genre = s.get("genre")
+            if (
+                genre in GENRES
+                and genre != "Other"
+                and not t.genre
+                and not artist_genres.get(normalize(t.artist))
+            ):
+                change["genre"] = genre
+            if change:
+                payload = {
+                    "video_id": t.video_id,
+                    "label": _label(t),
+                    "song": {"artist": t.artist, "title": t.title or t.yt_title, "album": t.album},
+                    "was": {k: getattr(t, k) for k in change},
+                    "set": change,
+                }
+                new += engine.state.add_ai_proposal(
+                    "fix", payload, _clean(s.get("reason")) or "Checked against the video title"
+                )
+        job.done += 1
     return new
 
 

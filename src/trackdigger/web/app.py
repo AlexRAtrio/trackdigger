@@ -40,6 +40,9 @@ HERE = Path(__file__).parent
 BROWSERS = ["", "chrome", "firefox", "safari", "edge", "brave", "chromium", "opera", "vivaldi"]
 
 
+REFILE_VERSION = 1  # bump to re-file the library once more after an update
+
+
 def create_app(
     settings: Settings,
     engine: Engine | None = None,
@@ -370,7 +373,24 @@ def create_app(
             cuts_json=json.dumps(t.cuts),
             genres=GENRES,
             artist_genre=by_artist,
+            ai_fixes=eng().state.ai_fixes(video_id),
         )
+
+    @app.post("/track/{video_id}/undo-ai/{fix_id}")
+    def undo_ai_fix(video_id: str, fix_id: int):
+        """Put back the name and genre the song had before the AI check changed them."""
+        e = eng()
+        fix = next((f for f in e.state.ai_fixes(video_id) if f["id"] == fix_id), None)
+        if not fix:
+            raise HTTPException(404)
+        b = fix["before"]
+        fields = {"artist": b.get("artist") or "", "title": b.get("title") or ""}
+        fields["genre"] = b.get("genre") or ""
+        t = e.update(video_id, fields=fields)
+        e.state.undo_ai_fix(fix_id)
+        if t.status == "written":
+            e.regroup(only={video_id})
+        return RedirectResponse(f"/track/{video_id}", status_code=303)
 
     @app.post("/track/{video_id}")
     async def track_save(request: Request, video_id: str):
@@ -587,7 +607,7 @@ def create_app(
             ai_ready=e.ai.configured,
             ai_source=e.ai.source(),
             ai_model=e.ai.model,
-            env_path=str(ai.env_paths()[-1]),
+            env_path=str(ai.config_env()),
         )
 
     @app.post("/tidy/run", response_class=HTMLResponse)
@@ -597,6 +617,15 @@ def create_app(
             job = e.job = Job(running=True)
             threading.Thread(target=_safe_tidy, args=(e, job), daemon=True).start()
         return templates.TemplateResponse(request, "_job.html", {"job": e.job})
+
+    @app.post("/settings/key")
+    def save_api_key(anthropic_key: str = Form(""), back: str = Form("/settings")):
+        """Paste the Anthropic key in the app: it goes into the settings folder's .env."""
+        key = "".join(anthropic_key.split())
+        if key:
+            ai.save_key("ANTHROPIC_API_KEY", key)
+        target = back if back in {"/settings", "/tidy"} else "/settings"
+        return RedirectResponse(f"{target}?saved=1", status_code=303)
 
     @app.post("/tidy/act")
     def tidy_act(ids: Annotated[list[int], Form()] = (), action: Annotated[str, Form()] = ""):
@@ -823,6 +852,7 @@ def create_app(
         cookies_profile: str = Form(""),
         auto_approve: float = Form(0.85),
         min_album_songs: int = Form(2),
+        small_artist_songs: int = Form(3),
         parallel_downloads: int = Form(4),
         suggest_silence: bool = Form(False),
         suggest_sponsorblock: bool = Form(False),
@@ -838,6 +868,7 @@ def create_app(
         s.cookies_profile = cookies_profile.strip()
         s.auto_approve = min(max(auto_approve, 0.0), 1.0)
         s.min_album_songs = max(1, min_album_songs)
+        s.small_artist_songs = min(max(small_artist_songs, 0), 20)
         s.parallel_downloads = min(max(parallel_downloads, 1), 8)
         s.suggest_silence = suggest_silence
         s.suggest_sponsorblock = suggest_sponsorblock
@@ -850,6 +881,21 @@ def create_app(
         return RedirectResponse("/settings?saved=1", status_code=303)
 
     return app
+
+
+def _refile_once(engine: Engine) -> None:
+    """After the update that brought genre mixes: re-file the library once, so artists with
+    only a few songs move into their genre's mix (and back out once they have more)."""
+    s = engine.settings
+    if s.library_refiled >= REFILE_VERSION:
+        return
+    time.sleep(20)  # let the app finish starting
+    try:
+        engine.refile()
+    except RuntimeError:
+        return  # a sync is running: try again at the next start
+    s.library_refiled = REFILE_VERSION
+    save_settings(s)
 
 
 def _safe_run(engine: Engine, ids: list[int] | None, job: Job) -> None:
@@ -981,6 +1027,7 @@ def serve(
     threading.Thread(target=_share_library, args=(settings,), daemon=True).start()
     threading.Thread(target=_keep_phone_index, args=(app.state.engine,), daemon=True).start()
     threading.Thread(target=_watch_youtube, args=(app.state.engine,), daemon=True).start()
+    threading.Thread(target=_refile_once, args=(app.state.engine,), daemon=True).start()
     url = f"http://{host}:{port}"
     print(f"TrackDigger is running at {url}  (Ctrl+C to stop)")
     if app.state.mcp_on:

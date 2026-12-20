@@ -10,6 +10,16 @@
   {% if t.confidence is not none %} · match {{ (t.confidence * 100)|int }}% from {{ t.match_source or "?" }}{% endif %}
 </p>
 {% if t.error %}<p class="error">{{ t.error }}</p>{% endif %}
+{% for f in ai_fixes %}
+<div class="notice">
+  <b>Claude changed this song</b>:
+  {% for k in ["artist", "title", "genre"] %}{% if f.before[k] != f.after[k] %}
+  <span class="chg"><span class="fld">{{ k }}</span> <span class="chip old">{{ f.before[k] or "—" }}</span> → <span class="chip new">{{ f.after[k] or "—" }}</span></span>
+  {% endif %}{% endfor %}
+  {% if f.reason %}<span class="muted">({{ f.reason }})</span>{% endif %}
+  <form method="post" action="/track/{{ t.video_id }}/undo-ai/{{ f.id }}" style="display:inline"><button class="small">Undo</button></form>
+</div>
+{% endfor %}
 
 <form method="post" id="track-form">
   <input type="hidden" name="cuts" id="cuts">
