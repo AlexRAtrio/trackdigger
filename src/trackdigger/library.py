@@ -55,6 +55,12 @@ _EDITION = re.compile(
 _ALBUM_FEAT = re.compile(
     r"\s*[\(\[]\s*(?:feat\.?|ft\.?|featuring|with)\s[^\)\]]*[\)\]]", re.IGNORECASE
 )
+# "Alchemy - Disc Two", "Just One Night Disc 1", "Private Investigations (CD 1)": one album
+_DISC_WORDS = r"(?:dis[ck]|cd)\s*(?:\d+|one|two|three|four|five|six|i{1,3}|iv)"
+_DISC = re.compile(
+    rf"(?:\s*[-–:,]\s*|\s+)(?:{_DISC_WORDS})\s*$|\s*[\(\[]\s*{_DISC_WORDS}\s*[\)\]]",
+    re.IGNORECASE,
+)
 _KIND_SUFFIX = re.compile(r"\s+-\s+(single|ep)\s*$", re.IGNORECASE)
 
 
@@ -73,6 +79,7 @@ def canonical_album(name: str | None) -> tuple[str | None, str | None]:
     while previous != name:
         previous = name
         name = _EDITION.sub("", name)
+    name = _DISC.sub("", name)
     name = re.sub(r"\s*\+\s*$", "", name).strip(" -")
     return (name or None), kind
 

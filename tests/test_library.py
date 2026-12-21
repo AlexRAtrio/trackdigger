@@ -89,3 +89,20 @@ def test_canonical_album_names():
     assert library.canonical_album("Abbey Road (Remastered 2009)") == ("Abbey Road", None)
     assert library.canonical_album("Help! - EP") == ("Help!", "ep")
     assert library.album_key("The Band", "X (Deluxe)") == library.album_key("Band", "x")
+
+
+def test_discs_of_one_album_share_a_name():
+    from trackdigger.library import canonical_album
+
+    for raw in (
+        "Alchemy - Disc Two",
+        "Alchemy - Disc One",
+        "Alchemy (CD 2)",
+        "Alchemy [Disc 1]",
+        "Alchemy Disc 2",
+    ):
+        assert canonical_album(raw)[0] == "Alchemy", raw
+    assert canonical_album("Just One Night Disc 1")[0] == "Just One Night"
+    assert canonical_album("Private Investigations (CD 1)")[0] == "Private Investigations"
+    assert canonical_album("Discovery")[0] == "Discovery"
+    assert canonical_album("Mainstream (Deluxe Edition)")[0] == "Mainstream"

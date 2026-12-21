@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .library import canonical_album
 from .titles import normalize
 
 if TYPE_CHECKING:
@@ -52,7 +53,7 @@ def build(engine: Engine, report_url: str | None = None) -> dict:
                 "path": rel.as_posix(),
                 "title": t.title or t.yt_title,
                 "artist": t.artist,
-                "album": t.album if own_folder else None,
+                "album": (canonical_album(t.album)[0] or t.album) if own_folder else None,
                 "album_artist": t.album_artist or t.artist,
                 "year": t.year,
                 "track": t.track_no,
