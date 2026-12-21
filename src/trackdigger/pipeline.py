@@ -217,10 +217,12 @@ class Engine:
             limit = max(self.settings.small_artist_songs, 1)
             counts = self._artist_counts()
             artist_genres = self.state.artist_genres()
+            recent = self.state.recently_fixed(hours=24)  # a run that was stopped: go on
             todo = [
                 t
                 for t in self.state.tracks(status="written")
-                if t.artist != tidy.VARIOUS
+                if t.video_id not in recent
+                and t.artist != tidy.VARIOUS
                 and (
                     counts.get(normalize(t.artist or ""), 0) <= limit
                     or not (t.genre or artist_genres.get(normalize(t.artist or "")))
@@ -257,7 +259,7 @@ class Engine:
                         changed.add(t.video_id)
                         job.say(
                             f"  {before['artist']} - {before['title']} -> "
-                            f"{t.artist} - {t.title} ({t.genre or 'no genre'})"
+                            f"{t.artist} - {t.title} · genre {t.genre or 'none'}"
                         )
             job.say(f"Fixed {len(changed)} songs. Re-filing the library…")
             moved = self.regroup(job, only=changed) if changed else 0  # new names in the tags

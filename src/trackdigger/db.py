@@ -718,6 +718,16 @@ class State:
                 (video_id, json.dumps(before), json.dumps(after), reason, now()),
             )
 
+    def recently_fixed(self, hours: float = 24) -> set[str]:
+        """Songs the AI changed in the last `hours` (not undone)."""
+        from datetime import UTC, datetime, timedelta
+
+        since = (datetime.now(UTC) - timedelta(hours=hours)).isoformat(timespec="seconds")
+        rows = self._all(
+            "SELECT DISTINCT video_id FROM ai_fixes WHERE undone = 0 AND created_at >= ?", (since,)
+        )
+        return {r["video_id"] for r in rows}
+
     def ai_fixes(self, video_id: str | None = None, limit: int = 200) -> list[dict]:
         sql = "SELECT * FROM ai_fixes WHERE undone = 0" + (" AND video_id = ?" if video_id else "")
         rows = self._all(
