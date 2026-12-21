@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .library import canonical_album
+from .library import UNKNOWN_ARTIST, canonical_album, is_unknown_artist
 from .titles import normalize
 
 if TYPE_CHECKING:
@@ -52,12 +52,16 @@ def build(engine: Engine, report_url: str | None = None) -> dict:
                 "id": t.video_id,
                 "path": rel.as_posix(),
                 "title": t.title or t.yt_title,
-                "artist": t.artist,
+                "artist": UNKNOWN_ARTIST if is_unknown_artist(t.artist) else t.artist,
                 "album": (canonical_album(t.album)[0] or t.album) if own_folder else None,
-                "album_artist": t.album_artist or t.artist,
+                "album_artist": (
+                    UNKNOWN_ARTIST
+                    if is_unknown_artist(t.album_artist or t.artist)
+                    else (t.album_artist or t.artist)
+                ),
                 "year": t.year,
                 "track": t.track_no,
-                "genre": t.genre or genres.get(normalize(t.artist)),
+                "genre": t.genre or genres.get(normalize(t.artist)) or "Other",  # always a genre
                 "duration": round(duration, 1) if duration else None,
                 "added": t.added_at,
             }

@@ -203,7 +203,10 @@ def http(tmp_path) -> Http:
 @pytest.fixture
 def settings(tmp_path) -> Settings:
     return Settings(
-        library_dir=str(tmp_path / "Music"), suggest_sponsorblock=True, show_recommendations=True
+        library_dir=str(tmp_path / "Music"),
+        suggest_sponsorblock=True,
+        show_recommendations=True,
+        small_artist_songs=0,  # tests of the folder layout; the small-artist tests turn it on
     )
 
 

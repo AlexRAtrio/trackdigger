@@ -256,6 +256,7 @@ def run(app_program: str | None = None) -> int:
             self.started = time.time()
             self.shown: tuple | None = None
             self.told = 0.0
+            self.asking = False
             self.restart = False
             self.updating = False
             self.title = None
@@ -506,20 +507,41 @@ def run(app_program: str | None = None) -> int:
                             f"{len(questions)} questions waiting (menu bar > Discover).",
                         )
                     return
-                for q in questions:
-                    self.dialog(q)
+                if not self.asking:  # one dialog at a time, never on the main thread
+                    self.asking = True
+                    threading.Thread(target=self.dialogs, args=(questions,), daemon=True).start()
             except OSError:
                 return  # the server is still starting
             except Exception:  # noqa: BLE001 - a failed pop-up must never stop the menu
                 traceback.print_exc()
 
+        def dialogs(self, questions: list[dict]) -> None:
+            """Runs in its own thread: a dialog on the main thread would stop the app from
+            noticing that you opened it (and from updating itself)."""
+            try:
+                for q in questions:
+                    self.dialog(q)
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+            finally:
+                self.asking = False
+
         def dialog(self, q: dict) -> None:
-            (v1, l1), (v2, l2), (v3, l3) = (list(c) for c in q["choices"][:3])
-            # rumps.alert returns 1 for the OK button, 0 for Cancel, -1 for the third.
-            result = rumps.alert(
-                title="TrackDigger", message=q["message"], ok=l1, cancel=l2, other=l3
+            labels = [list(c) for c in q["choices"][:3]]
+            esc = lambda t: t.replace("\\", "\\\\").replace('"', '\\"')  # noqa: E731
+            buttons = ", ".join(f'"{esc(label)}"' for _, label in reversed(labels))
+            script = (
+                f'display dialog "{esc(q["message"])}" with title "TrackDigger" '
+                f'buttons {{{buttons}}} default button "{esc(labels[0][1])}" '
+                "giving up after 900"
             )
-            choice = {1: v1, 0: v2, -1: v3}.get(result, "later")
+            out = subprocess.run(
+                ["osascript", "-e", script], capture_output=True, text=True, timeout=1000
+            ).stdout
+            choice = "later"
+            for value, label in labels:
+                if f"button returned:{label}" in out:
+                    choice = value
             _post("/discover/answer", {"kind": q["kind"], "ident": q["id"], "choice": choice})
 
     Menu().run()

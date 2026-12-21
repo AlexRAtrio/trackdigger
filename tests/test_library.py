@@ -106,3 +106,14 @@ def test_discs_of_one_album_share_a_name():
     assert canonical_album("Private Investigations (CD 1)")[0] == "Private Investigations"
     assert canonical_album("Discovery")[0] == "Discovery"
     assert canonical_album("Mainstream (Deluxe Edition)")[0] == "Mainstream"
+
+
+def test_every_unknown_artist_is_one_artist_and_the_phone_always_has_a_genre(tmp_path):
+    from trackdigger.library import UNKNOWN_ARTIST, clean_artist, is_unknown_artist, track_path
+
+    for raw in ("Unknown", "<UNKNOWN>", "Intérprete desconocido", "none", "", " Unknown Artist "):
+        assert is_unknown_artist(raw) and clean_artist(raw) == UNKNOWN_ARTIST
+    assert not is_unknown_artist("Unknowns Band")
+    a = track_path(tmp_path, artist="<UNKNOWN>", title="X", album=None, year=None, track_no=None)
+    b = track_path(tmp_path, artist="Unknown", title="Y", album=None, year=None, track_no=None)
+    assert a.parent == b.parent == tmp_path / UNKNOWN_ARTIST

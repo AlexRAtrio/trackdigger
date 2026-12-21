@@ -23,6 +23,39 @@ from mutagen.id3 import (
 )
 
 UNKNOWN_ARTIST = "Unknown Artist"
+_UNKNOWN_NAMES = {
+    "",
+    "unknown",
+    "unknown artist",
+    "unknown artists",
+    "no artist",
+    "none",
+    "null",
+    "n/a",
+    "?",
+    "-",
+    "desconocido",
+    "artista desconocido",
+    "interprete desconocido",
+    "intérprete desconocido",
+    "artiste inconnu",
+    "sconosciuto",
+    "unbekannt",
+}
+
+
+def is_unknown_artist(name: str | None) -> bool:
+    """'Unknown', '<UNKNOWN>', 'Intérprete desconocido', 'None', blank...: all one artist."""
+    return (name or "").strip().strip("<>[]() ").lower() in _UNKNOWN_NAMES
+
+
+def clean_artist(name: str | None) -> str | None:
+    """The artist, or the single 'Unknown Artist' when the name says nobody."""
+    if name is None:
+        return None
+    return UNKNOWN_ARTIST if is_unknown_artist(name) else name
+
+
 _WINDOWS_RESERVED = {
     "CON",
     "PRN",
@@ -105,7 +138,7 @@ def album_dir(
     year: int | None,
     album_artist: str | None = None,
 ) -> Path:
-    folder_artist = safe_name(album_artist or artist, UNKNOWN_ARTIST)
+    folder_artist = safe_name(clean_artist(album_artist or artist), UNKNOWN_ARTIST)
     if not album:
         return library / folder_artist
     name = f"{album} ({year})" if year else album
@@ -134,7 +167,9 @@ def track_path(
     if not in_album_folder or not album:
         # Loose songs live under the song's own artist, even when the album is by someone else.
         return (
-            library / safe_name(artist or album_artist, UNKNOWN_ARTIST) / f"{safe_name(title)}.mp3"
+            library
+            / safe_name(clean_artist(artist or album_artist), UNKNOWN_ARTIST)
+            / f"{safe_name(title)}.mp3"
         )
     folder = album_dir(library, artist, album, year, album_artist)
     stem = safe_name(title)

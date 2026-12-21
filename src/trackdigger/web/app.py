@@ -41,7 +41,7 @@ HERE = Path(__file__).parent
 BROWSERS = ["", "chrome", "firefox", "safari", "edge", "brave", "chromium", "opera", "vivaldi"]
 
 
-REFILE_VERSION = 2  # bump to re-file the library once more after an update
+REFILE_VERSION = 3  # bump to re-file the library once more after an update
 MIX_RECHECK_VERSION = 1  # bump to look again at mixes cut only at silences
 SMALL_FIX_VERSION = 2  # bump to have Claude re-check one-song artists once more
 

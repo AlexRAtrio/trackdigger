@@ -227,7 +227,8 @@ class Engine:
                 and t.artist != tidy.VARIOUS
                 and (
                     counts.get(normalize(t.artist or ""), 0) <= limit
-                    or not (t.genre or artist_genres.get(normalize(t.artist or "")))
+                    or (t.genre or artist_genres.get(normalize(t.artist or "")))
+                    in (None, "", "Other")
                 )
             ]
             job.total, job.unit = len(todo), "songs"
@@ -251,7 +252,7 @@ class Engine:
                         continue
                     before = {"artist": t.artist, "title": t.title, "genre": t.genre}
                     t.artist, t.title = a["artist"], a["title"]
-                    if not t.genre and a["genre"] in GENRES:
+                    if t.genre in (None, "", "Other") and a["genre"] in GENRES:
                         t.genre = a["genre"]
                     after = {"artist": t.artist, "title": t.title, "genre": t.genre}
                     if after != before:
@@ -1434,7 +1435,7 @@ class Engine:
         limit = self.settings.small_artist_songs
         if t.release_type == "mix" and not t.pre_mix:
             return False  # a real mix, or one you filed by hand: never moved
-        genre = self._genre(t)
+        genre = self._genre(t) or "Other"  # every song has a genre: an unknown one is "Other"
         small = (
             limit > 0
             and t.artist
@@ -1464,23 +1465,57 @@ class Engine:
             return True
         return False
 
+    def _settle(self) -> set[str]:
+        """The rules that always hold: every kind of "no artist" is the one "Unknown Artist" (a
+        song never has "Various Artists" as its own artist: that is for albums), and every
+        song has a genre: its own, its artist's, its mix's, else "Other". Returns the ids that
+        changed (their tags are re-written)."""
+        from collections import Counter
+
+        from .titles import normalize
+
+        artist_genres = self.state.artist_genres()
+        tracks = self.state.tracks(status="written")
+        by_album: dict[str, Counter] = {}
+        for t in tracks:
+            g = t.genre or artist_genres.get(normalize(t.artist))
+            if t.album and g and g != "Other":
+                by_album.setdefault(t.album, Counter())[g] += 1
+        changed: set[str] = set()
+        for t in tracks:
+            before = (t.artist, t.album_artist, t.genre)
+            if t.artist is not None and (
+                library.is_unknown_artist(t.artist) or t.artist == tidy.VARIOUS
+            ):
+                t.artist = library.UNKNOWN_ARTIST
+            if t.album_artist is not None and library.is_unknown_artist(t.album_artist):
+                t.album_artist = library.UNKNOWN_ARTIST
+            if not self._genre(t):
+                seen = by_album.get(t.album or "")
+                t.genre = seen.most_common(1)[0][0] if seen else "Other"
+            if (t.artist, t.album_artist, t.genre) != before:
+                self.state.save(t)
+                changed.add(t.video_id)
+        return changed
+
     def regroup(self, job: Job | None = None, only: set[str] | None = None) -> int:
         """Move filed songs to where the grouping rules now put them (e.g. a second song from an
         album arrived, so both move from the artist's folder into the album's folder). Re-tags
         only what changed and never re-encodes audio."""
         job = job or Job()
         self.state.backup("before-regroup", min_age=60)
+        settled = self._settle()
         groups = self._groups()
         counts = self._artist_counts()
         mix_names = self._mix_names()
         moved = 0
         for t in self.state.tracks(status="written"):
-            if only is not None and t.video_id not in only:
+            if only is not None and t.video_id not in only and t.video_id not in settled:
                 continue
             old = Path(t.output_path) if t.output_path else None
             if not old or not old.exists():
                 continue
-            refiled = self._file_small_artist(t, counts, mix_names)
+            refiled = self._file_small_artist(t, counts, mix_names) or t.video_id in settled
             in_folder, album, year = self._placement(t, groups)
             dest = self._dest(t, in_folder, album, year)
             same = dest == old and album == t.album and year == t.year and not refiled
@@ -1560,6 +1595,10 @@ class Engine:
         for key, value in (fields or {}).items():
             if key in {"artist", "title", "album", "album_artist", "cover_url"}:
                 setattr(track, key, (value or "").strip() or None)
+                name = getattr(track, key)
+                nobody = key in {"artist", "album_artist"} and library.is_unknown_artist(name)
+                if nobody and (name is not None or key == "artist"):
+                    setattr(track, key, library.UNKNOWN_ARTIST)
             elif key == "genre":
                 from .metadata.recs import GENRES
 

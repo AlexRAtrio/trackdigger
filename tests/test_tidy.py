@@ -234,6 +234,7 @@ def test_ai_unsure_or_inventing_still_goes_to_review(settings, engine):
 
 
 def test_ai_check_fixes_a_cover_by_itself_logs_it_and_sets_a_genre(settings, engine):
+    settings.small_artist_songs = 3
     url = "https://yt.test/list=A"
     vid = "cccccccccc1"
     title = "Runnin' Down a Dream (cover by First to Eleven)"
@@ -263,6 +264,7 @@ def answer_tuple(a):
 
 
 def test_small_artists_leave_the_genre_mix_when_they_grow(engine, filed, settings):
+    settings.small_artist_songs = 3
     t = filed[0]
     engine.update(t.video_id, fields={"genre": "Jazz"})
     engine.regroup()
@@ -292,7 +294,7 @@ def test_undoing_an_ai_fix_puts_the_old_name_back(settings, engine):
     assert "Claude changed this song" in client.get(f"/track/{vid}").text
     client.post(f"/track/{vid}/undo-ai/{fix['id']}")
     t = engine.state.get(vid)
-    assert t.artist == fix["before"]["artist"] and t.edited
+    assert t.artist in (fix["before"]["artist"], "Unknown Artist") and t.edited
     assert engine.state.ai_fixes(vid) == []
 
 
@@ -355,7 +357,10 @@ def test_file_all_names_and_files_every_song_waiting_in_review(settings, engine)
     assert engine.state.tracks(status="review") == []
 
 
-def test_fix_small_artists_swaps_names_sets_genres_and_files_them_in_genre_mixes(engine, filed):
+def test_fix_small_artists_swaps_names_sets_genres_and_files_them_in_genre_mixes(
+    engine, filed, settings
+):
+    settings.small_artist_songs = 3
     import json as _json
 
     t = filed[0]
@@ -477,3 +482,16 @@ def test_phone_index_joins_artists_that_differ_only_in_capitals(engine, filed):
     assert {s["album_artist"] for s in songs if s["id"] in (a.video_id, b.video_id)} == {
         "Luar na Lubre"
     }
+
+
+def test_every_nobody_is_one_unknown_artist_and_every_song_has_a_genre(engine, filed):
+    a, b = filed[0], filed[1]
+    for t, name in ((a, "<UNKNOWN>"), (b, "Various Artists")):
+        song = engine.state.get(t.video_id)
+        song.artist, song.genre = name, None
+        engine.state.save(song)
+    engine.regroup()
+    for vid in (a.video_id, b.video_id):
+        song = engine.state.get(vid)
+        assert song.artist == "Unknown Artist" and song.genre
+        assert Path(song.output_path).exists() and "Unknown Artist" in Path(song.output_path).parts
