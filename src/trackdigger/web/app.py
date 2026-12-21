@@ -623,6 +623,8 @@ def create_app(
     @app.get("/tidy", response_class=HTMLResponse)
     def tidy_page(request: Request):
         e = eng()
+        if not e.job.running:
+            tidy.prune(e)
         return page(
             request,
             "tidy.html",

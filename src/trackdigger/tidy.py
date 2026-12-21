@@ -5,6 +5,7 @@ Nothing here changes the library until ``apply`` runs on proposals you approved.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -28,6 +29,74 @@ def _clean(value) -> str | None:
         return None
     value = " ".join(value.split())
     return value if value and len(value) <= MAX_TEXT else None
+
+
+# The model sometimes lists a group and says in its own reason that it should not be changed.
+REFUSED = re.compile(
+    r"not (?:reported|a duplicate|the same|duplicates?|related|certain|sure|changed?)"
+    r"|different (?:song|songs|recording|recordings|artist|artists|track|tracks|title|titles)"
+    r"|placeholder|no change|leave (?:it|as is|alone)|unclear|cannot (?:confirm|tell)",
+    re.IGNORECASE,
+)
+VERSIONS = ("live", "remix", "acoustic", "cover", "demo", "remaster", "instrumental", "edit")
+MAX_LENGTH_GAP = 5.0  # seconds
+
+
+def _refused(reason: str | None) -> bool:
+    return bool(reason and REFUSED.search(reason))
+
+
+def _versions(t: Track) -> set[str]:
+    text = f"{t.title or ''} {t.yt_title or ''}".lower()
+    return {v for v in VERSIONS if re.search(rf"\b{v}", text)}
+
+
+def same_recording(a: Track, b: Track) -> bool:
+    """Only certain duplicates: same artist, same title, same version, same length."""
+    if normalize(a.title or a.yt_title) != normalize(b.title or b.yt_title):
+        return False
+    if a.artist and b.artist and normalize(a.artist) != normalize(b.artist):
+        return False
+    if _versions(a) != _versions(b):
+        return False
+    if a.duration and b.duration:
+        return abs(a.duration - b.duration) <= MAX_LENGTH_GAP
+    return False  # without both lengths we can't be sure
+
+
+def _ask(engine: Engine, job: Job, prompt: str) -> dict:
+    """One request, tried twice: a timed-out request is not silently skipped."""
+    for attempt in (1, 2):
+        try:
+            return engine.ai.propose(prompt)
+        except ai.AIError as e:
+            if "API key" in str(e):
+                raise
+            if attempt == 2:
+                job.say(f"  A request failed twice, so its songs were not checked: {e}")
+                return {}
+    return {}
+
+
+def prune(engine: Engine) -> int:
+    """Reject waiting proposals that fail the checks above (also ones stored by older versions)."""
+    bad = []
+    for p in engine.state.ai_proposals(status="proposed"):
+        if _refused(p.get("reason")):
+            bad.append(p["id"])
+        elif p["kind"] == "duplicate":
+            data = p["payload"]
+            try:
+                keep = engine.state.get(data["keep"])
+                drops = [engine.state.get(v) for v in data["drop"]]
+            except KeyError:
+                bad.append(p["id"])
+                continue
+            if not all(same_recording(keep, d) for d in drops):
+                bad.append(p["id"])
+    if bad:
+        engine.state.set_ai_status(bad, "rejected", "Not certain enough, so Tidy dropped it")
+    return len(bad)
 
 
 def find(engine: Engine, job: Job) -> int:
@@ -65,15 +134,15 @@ def find(engine: Engine, job: Job) -> int:
     )
     for chunk in chunks:
         job.checkpoint()
-        result = engine.ai.propose(ai.artist_prompt(chunk))
+        result = _ask(engine, job, ai.artist_prompt(chunk))
         known = {n for n, _ in chunk}
         for g in result.get("artist_groups") or []:
             keep = _clean(g.get("keep"))
             variants = sorted(
                 {v for v in g.get("variants") or [] if isinstance(v, str) and v in known} - {keep}
             )
-            if keep in known and variants:
-                reason = _clean(g.get("reason")) or "Same artist"
+            reason = _clean(g.get("reason")) or "Same artist"
+            if keep in known and variants and not _refused(reason):
                 new += engine.state.add_ai_proposal(
                     "artist", {"to": keep, "from": variants}, reason
                 )
@@ -85,7 +154,7 @@ def find(engine: Engine, job: Job) -> int:
         job.checkpoint()
         batch = ordered[i : i + ai.BATCH]
         rows = [(n, t, Path(t.output_path).name) for n, t in enumerate(batch, 1)]
-        result = engine.ai.propose(ai.song_prompt(rows))
+        result = _ask(engine, job, ai.song_prompt(rows))
         by_n = dict(enumerate(batch, 1))
         for f in result.get("fixes") or []:
             t = by_n.get(f.get("n"))
@@ -96,7 +165,8 @@ def find(engine: Engine, job: Job) -> int:
                 value = _clean(f.get(field))
                 if value and value != (getattr(t, field) or ""):
                     change[field] = value
-            if change:
+            reason = _clean(f.get("reason")) or "Looks wrong"
+            if change and not _refused(reason):
                 payload = {
                     "video_id": t.video_id,
                     "label": _label(t),
@@ -104,29 +174,32 @@ def find(engine: Engine, job: Job) -> int:
                     "was": {k: getattr(t, k) for k in change},
                     "set": change,
                 }
-                new += engine.state.add_ai_proposal(
-                    "fix", payload, _clean(f.get("reason")) or "Looks wrong"
-                )
+                new += engine.state.add_ai_proposal("fix", payload, reason)
         for d in result.get("duplicates") or []:
             members = []
             for n in d.get("ns") or []:
                 if by_n.get(n) and by_n[n] not in members:
                     members.append(by_n[n])
             keep = by_n.get(d.get("keep"))
-            if len(members) >= 2 and keep in members:
-                drop = [t for t in members if t is not keep]
+            reason = _clean(d.get("reason")) or "Same recording"
+            if len(members) >= 2 and keep in members and not _refused(reason):
+                drop = [t for t in members if t is not keep and same_recording(keep, t)]
+                if not drop:
+                    continue
                 payload = {
                     "keep": keep.video_id,
                     "keep_label": _label(keep),
                     "drop": [t.video_id for t in drop],
                     "drop_labels": [_label(t) for t in drop],
                 }
-                new += engine.state.add_ai_proposal(
-                    "duplicate", payload, _clean(d.get("reason")) or "Same recording"
-                )
+                new += engine.state.add_ai_proposal("duplicate", payload, reason)
         job.done += 1
     # 3. every song checked against its video title: names, covers and genres
     new += _check(engine, job, ai.sorted_by_name(tracks))
+    dropped = prune(engine)
+    new = max(0, new - dropped)
+    if dropped:
+        job.say(f"  {dropped} suggestions were not certain enough and were dropped.")
     job.say(f"{new} new proposals. Nothing has changed yet: review them on this page.")
     return new
 
@@ -144,10 +217,15 @@ def _check(engine: Engine, job: Job, tracks: list[Track]) -> int:
         batch = tracks[i : i + ai.CHECK_BATCH]
         known = sorted({a for t in batch for a in engine._similar_artists(t, 3, names)})
         rows = list(enumerate(batch, 1))
-        try:
-            got = ai.check_songs(engine.ai, ai.check_prompt(rows, GENRES, known))
-        except ai.AIError as e:
-            job.say(f"  A check request failed: {e}")
+        got = None
+        for attempt in (1, 2):
+            try:
+                got = ai.check_songs(engine.ai, ai.check_prompt(rows, GENRES, known))
+                break
+            except ai.AIError as e:
+                if attempt == 2:
+                    job.say(f"  A check request failed twice, so its songs were not checked: {e}")
+        if got is None:
             job.done += 1
             continue
         by_n = dict(rows)
@@ -176,7 +254,8 @@ def _check(engine: Engine, job: Job, tracks: list[Track]) -> int:
                 and not artist_genres.get(normalize(t.artist))
             ):
                 change["genre"] = genre
-            if change:
+            reason = _clean(s.get("reason")) or "Checked against the video title"
+            if change and not _refused(reason):
                 payload = {
                     "video_id": t.video_id,
                     "label": _label(t),
@@ -184,9 +263,7 @@ def _check(engine: Engine, job: Job, tracks: list[Track]) -> int:
                     "was": {k: getattr(t, k) for k in change},
                     "set": change,
                 }
-                new += engine.state.add_ai_proposal(
-                    "fix", payload, _clean(s.get("reason")) or "Checked against the video title"
-                )
+                new += engine.state.add_ai_proposal("fix", payload, reason)
         job.done += 1
     return new
 
@@ -229,6 +306,15 @@ def apply(engine: Engine, ids: list[int], job: Job | None = None) -> dict[str, i
                 touched.add(t.video_id)
                 note = "updated"
         elif p["kind"] == "duplicate":
+            try:
+                keep = st.get(data["keep"])
+                sure = all(same_recording(keep, st.get(v)) for v in data["drop"])
+            except KeyError:
+                sure = False
+            if not sure:
+                st.set_ai_status([pid], "skipped", "Not certainly the same recording, so kept")
+                done["skipped"] += 1
+                continue
             removed = 0
             for vid in data["drop"]:
                 try:

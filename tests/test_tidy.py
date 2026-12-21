@@ -78,11 +78,40 @@ def test_proposals_are_stored_but_change_nothing_until_applied(engine, filed):
     job = engine.ai_tidy(Job())
     assert job.total == 3 and job.unit == "requests" and len(seen) == 3
     kinds = sorted(p["kind"] for p in engine.state.ai_proposals())
-    assert kinds == ["duplicate", "fix"]  # the artist group had no real variant besides "keep"
+    # the artist group had no real variant besides "keep", and songs 1 and 2 are different songs
+    assert kinds == ["fix"]
     assert all(p.exists() for p in before)
     # running again never stores the same proposal twice
     engine.ai_tidy(Job())
-    assert len(engine.state.ai_proposals()) == 2
+    assert len(engine.state.ai_proposals()) == 1
+
+
+def test_only_certain_duplicates_and_no_self_refused_suggestions(engine, filed):
+    from dataclasses import replace
+
+    a = filed[0]
+    twin = replace(a, video_id="twin", duration=(a.duration or 200) + 2)
+    a = replace(a, duration=a.duration or 200)
+    assert tidy.same_recording(a, twin)
+    assert not tidy.same_recording(a, replace(twin, duration=a.duration + 40))
+    assert not tidy.same_recording(a, replace(twin, title="Libre"))
+    assert not tidy.same_recording(a, replace(twin, title=f"{a.title} (Live)"))
+    assert not tidy.same_recording(a, replace(twin, duration=None))
+    assert tidy._refused("Not the same artist, not reported")
+    assert tidy._refused("Placeholder name")
+    assert not tidy._refused("Same band, different case")
+    st = engine.state
+    b = filed[1]
+    st.add_ai_proposal("artist", {"to": a.artist, "from": [b.artist]}, "not the same artist")
+    st.add_ai_proposal(
+        "duplicate",
+        {"keep": a.video_id, "drop": [b.video_id], "keep_label": "", "drop_labels": [""]},
+        "same song",
+    )
+    st.add_ai_proposal("artist", {"to": "HEART", "from": ["Heart"]}, "case")
+    assert tidy.prune(engine) == 2
+    left = st.ai_proposals(status="proposed")
+    assert [p["reason"] for p in left] == ["case"]
 
 
 def test_apply_fix_renames_the_file_and_duplicate_removes_the_other(engine, filed):
