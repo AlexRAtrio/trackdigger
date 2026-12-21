@@ -16,7 +16,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from .db import now
+from .db import Track, now
 
 if TYPE_CHECKING:
     from .pipeline import Engine
@@ -151,9 +151,17 @@ def pending(engine: Engine) -> list[dict]:
                 "id": r["id"],
                 "title": pl.title or pl.url,
                 "titles": titles,
-                "message": f"{len(titles)} new in \u201c{pl.title or pl.url}\u201d:\n{shown}\nDownload them?",
+                "message": f"{len(titles)} newly available in \u201c{pl.title or pl.url}\u201d:\n{shown}\n"
+                + (
+                    f"Downloading also fetches {waiting} other songs of this playlist that are "
+                    "still waiting.\n"
+                    if (waiting := len(st.tracks(status="new", playlist_id=pl.id)))
+                    else ""
+                )
+                + "Download them?",
                 "choices": [
                     ("download", "Download"),
+                    ("skip", "Skip these songs"),
                     ("later", "Not now"),
                     ("stop", "Stop watching"),
                 ],
@@ -213,6 +221,25 @@ def answer(engine: Engine, kind: str, ident: str, choice: str) -> int | None:
                 )
                 c.execute("DELETE FROM new_batches WHERE id = ?", (row["id"],))
             return None
+        if choice == "skip":
+            # remember the songs as seen and skipped: never asked about, never downloaded
+            ids, titles = json.loads(row["video_ids"]), json.loads(row["titles"])
+            with st.tx() as c:
+                for pos, (vid, title) in enumerate(zip(ids, titles, strict=False)):
+                    if not c.execute("SELECT 1 FROM tracks WHERE video_id = ?", (vid,)).fetchone():
+                        t = Track(video_id=vid, yt_title=title or vid, status="skipped")
+                        r = t.to_row()
+                        c.execute(
+                            f"INSERT INTO tracks ({', '.join(r)}) VALUES ({', '.join('?' for _ in r)})",
+                            tuple(r.values()),
+                        )
+                    c.execute(
+                        "INSERT OR IGNORE INTO playlist_items (playlist_id, video_id, position, "
+                        "removed) VALUES (?, ?, ?, 0)",
+                        (row["playlist_id"], vid, 100000 + pos),
+                    )
+                c.execute("DELETE FROM new_batches WHERE id = ?", (row["id"],))
+            return None
         if choice == "download":
             _queue(st, row["playlist_id"])
             with st.tx() as c:
@@ -245,9 +272,11 @@ def queued(engine: Engine) -> list[int]:
 
 
 def downloaded(engine: Engine, playlist_ids: list[int]) -> None:
-    """Those playlists have been synced: their yes is used up."""
+    """Those playlists have been synced: their yes is used up. A playlist whose listing failed
+    keeps its yes (its last successful sync is older than the yes), and is tried again."""
     with engine.state.tx() as c:
         c.executemany(
-            "DELETE FROM new_batches WHERE playlist_id = ? AND status = 'approved'",
-            [(i,) for i in playlist_ids],
+            "DELETE FROM new_batches WHERE playlist_id = ? AND status = 'approved' "
+            "AND created_at <= COALESCE((SELECT last_run_at FROM playlists WHERE id = ?), '')",
+            [(i, i) for i in playlist_ids],
         )

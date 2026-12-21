@@ -1233,13 +1233,22 @@ def _keep_phone_index(engine: Engine, every: float = 15.0) -> None:
     from ..phoneindex import Keeper
 
     token = engine.settings.mcp_token
-    report_url = None
-    if token and engine.settings.mcp_in_ui:
+
+    def link() -> str | None:
+        if not (token and engine.settings.mcp_in_ui):
+            return None
         name = tailscale_name()
-        report_url = f"https://{name}/mcp/{token}/report" if name else None
-    keeper = Keeper(engine, report_url)
+        return f"https://{name}/mcp/{token}/report" if name else None
+
+    # Tailscale may not be up yet when the app starts: ask again until it answers, otherwise
+    # the phone's index would carry no report link and its reports would wait for ever.
+    keeper = Keeper(engine, link())
+    last_link = time.time()
     last_pictures = 0.0
     while True:
+        if keeper.report_url is None and time.time() - last_link > 30:
+            last_link = time.time()
+            keeper.report_url = link()
         if time.time() - last_pictures > 6 * 3600:
             last_pictures = time.time()
             try:

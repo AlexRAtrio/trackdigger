@@ -408,14 +408,19 @@ class LibraryTools:
                 edits.append({"id": t.video_id, **after})
         return self.plan_edit_songs(edits, note or f"Rename {sorted(from_names)} to {target!r}")
 
-    def plan_delete_songs(self, ids: list[str], reason: str = "") -> dict:
+    def plan_delete_songs(
+        self, ids: list[str], reason: str = "", skip_in_playlist: bool = False
+    ) -> dict:
         """Plan removing songs from the library. The files go to a trash folder, so it can be
-        undone. Songs still in a YouTube playlist are refused: a sync would bring them back."""
+        undone. Songs still in a YouTube playlist are refused: a sync would bring them back,
+        unless skip_in_playlist is true: then the file goes to the trash and the song stays in
+        the playlist marked as skipped, so a sync leaves it alone."""
         changes = []
         refused = []
         for sid in ids:
             t = self._get(sid)
-            if self.state.in_active_playlist(sid):
+            in_playlist = self.state.in_active_playlist(sid)
+            if in_playlist and not skip_in_playlist:
                 refused.append({"id": sid, "why": "still in a playlist; remove it there first"})
                 continue
             if t.status != "written":
@@ -426,6 +431,7 @@ class LibraryTools:
                     "id": sid,
                     "song": f"{t.artist} – {t.title or t.yt_title}",
                     "file": self._rel(t.output_path),
+                    "keep_as_skipped": bool(in_playlist),
                 }
             )
         plan = self._new_plan("delete", reason or f"Delete {len(changes)} songs", changes)
@@ -472,7 +478,11 @@ class LibraryTools:
                     shutil.move(str(src), dest)
                     item["file"] = str(src.relative_to(self.library))
                     _prune_empty(src.parent, self.library)
-                self.state.delete_track(c["id"])
+                if c.get("keep_as_skipped"):
+                    t.status, t.output_path = "skipped", None
+                    self.state.save(t)
+                else:
+                    self.state.delete_track(c["id"])
                 log["items"].append(item)
             result = {"deleted": len(plan["changes"]), "trash": str(trash)}
         self.undo_dir.mkdir(parents=True, exist_ok=True)
@@ -513,7 +523,11 @@ class LibraryTools:
                         dest.parent.mkdir(parents=True, exist_ok=True)
                         shutil.move(str(src), dest)
                         track.output_path = str(dest)
-                self.state.add_track(track)
+                try:
+                    self.state.get(track.video_id)
+                    self.state.save(track)  # it was kept as skipped: put the row back as it was
+                except KeyError:
+                    self.state.add_track(track)
                 back += 1
             result = {"restored": back}
         log["undone"] = now()

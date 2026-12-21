@@ -110,6 +110,21 @@ def test_songs_still_in_a_playlist_are_not_deleted(engine, settings):
     assert plan["plan_id"] is None and plan["refused"]
 
 
+def test_a_playlist_song_can_be_trashed_and_skipped_and_restored(engine, settings):
+    settings.auto_approve = 0.5
+    engine.add_playlist(URL)
+    engine.run()
+    t = LibraryTools(engine)
+    song = engine.state.tracks(status="written")[0]
+    f = Path(song.output_path)
+    plan = t.plan_delete_songs([song.video_id], "talking", skip_in_playlist=True)
+    res = t.apply_plan(plan["plan_id"], confirm=True)
+    kept = engine.state.get(song.video_id)
+    assert kept.status == "skipped" and not f.exists() and Path(res["trash"]).exists()
+    t.undo(res["undo_id"])
+    assert f.exists() and engine.state.get(song.video_id).status == "written"
+
+
 def test_server_exposes_only_reading_tools_when_read_only(engine):
     async def names(read_only):
         server = mcp_server.build_server(engine, read_only=read_only)

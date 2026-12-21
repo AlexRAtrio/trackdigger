@@ -1405,6 +1405,8 @@ class Engine:
             tracks[extra.video_id] = extra
         counts: dict[str, int] = {}
         for t in tracks.values():
+            if t.release_type == "mix" and not t.pre_mix:
+                continue  # songs of a real mix (Citypop Mix...) don't make an artist "big"
             if t.artist:
                 key = normalize(t.artist)
                 counts[key] = counts.get(key, 0) + 1

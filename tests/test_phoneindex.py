@@ -205,3 +205,27 @@ def test_an_album_with_one_song_here_is_no_album_on_the_phone(engine, settings):
     engine.state.save(t)
     song = {s["id"]: s for s in phoneindex.build(engine)["songs"]}[t.video_id]
     assert song["album"] is None  # sits with the artist's loose songs, as in the folders
+
+
+def test_skip_these_songs_and_a_failed_listing_keeps_the_yes(settings, engine):
+    from trackdigger import discovery
+
+    pl = engine.state.add_playlist("https://yt.test/list=A", "A")
+    discovery.scan(engine)
+    (batch,) = discovery.pending(engine)
+    assert "Skip these songs" in [label for _, label in batch["choices"]]
+    import json
+
+    ids = json.loads(engine.state._one("SELECT video_ids FROM new_batches")["video_ids"])
+    assert ids
+    assert discovery.answer(engine, "batch", str(batch["id"]), "skip") is None
+    assert {engine.state.get(v).status for v in ids} == {"skipped"}
+    discovery.scan(engine)
+    assert discovery.pending(engine) == []  # never asked about them again
+    # a yes whose sync did not complete is kept
+    discovery._queue(engine.state, pl.id)
+    discovery.downloaded(engine, [pl.id])
+    assert discovery.queued(engine) == [pl.id]
+    engine.state.mark_run(pl.id)
+    discovery.downloaded(engine, [pl.id])
+    assert discovery.queued(engine) == []
