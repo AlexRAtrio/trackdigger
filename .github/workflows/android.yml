@@ -22,6 +22,8 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      - name: Test
+        run: ./gradlew --no-daemon testDebugUnitTest
       - name: Build (unsigned)
         run: ./gradlew --no-daemon assembleRelease
       - name: Sign with the rotated key

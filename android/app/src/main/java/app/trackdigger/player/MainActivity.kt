@@ -13,6 +13,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,6 +50,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -184,8 +187,25 @@ fun App(voice: String?, onVoiceDone: () -> Unit) {
     }
 }
 
+/**
+ * Shows the open screen and remembers the others exactly as you left them (scroll position,
+ * sort order, search text), so Back returns to the same spot. Every tab keeps its place; a
+ * screen you went Back from is forgotten, so opening it again starts at the top.
+ */
 @Composable
-private fun Main(library: Library, player: PlayerConnection, onFolder: () -> Unit) {
+private fun KeepPlace(tab: Tab, stack: List<Route>, content: @Composable () -> Unit) {
+    val holder = rememberSaveableStateHolder()
+    val open = remember { mutableSetOf<String>() }
+    val live = stack.mapIndexed { i, r -> "$i:$r" }
+    LaunchedEffect(live) {
+        (open - live.toSet()).forEach { holder.removeState(it); open.remove(it) }
+        open.addAll(live)
+    }
+    holder.SaveableStateProvider(live.lastOrNull() ?: "tab:${tab.name}") { content() }
+}
+
+@Composable
+internal fun Main(library: Library, player: PlayerConnection, onFolder: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.Artists) }
     val stack = remember { mutableStateListOf<Route>() }
     BackHandler(enabled = stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) }
@@ -194,11 +214,13 @@ private fun Main(library: Library, player: PlayerConnection, onFolder: () -> Uni
     val reports = remember { Reports(context) }
     var adding by remember { mutableStateOf<List<PlaylistEntry>?>(null) }
     var naming by remember { mutableStateOf<List<PlaylistEntry>?>(null) }
-    val artistsListState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val genresListState = androidx.compose.foundation.lazy.rememberLazyListState()
     var reporting by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var waiting by remember { mutableStateOf(reports.pending().size) }
+    var update by remember { mutableStateOf<Update?>(null) }
+    LaunchedEffect(Unit) {
+        while (true) { update = Updates.check() ?: update; delay(6 * 3_600_000L) }
+    }
     val scope = rememberCoroutineScope()
     LaunchedEffect(library.index.reportUrl) {
         while (true) { waiting = reports.flush(library.index.reportUrl); delay(5 * 60_000) }
@@ -234,8 +256,6 @@ private fun Main(library: Library, player: PlayerConnection, onFolder: () -> Uni
         addTo = { adding = it },
         openOwn = { stack.add(Route.Own(it)) },
         newPlaylist = { naming = emptyList() },
-        artistsList = artistsListState,
-        genresList = genresListState,
     )
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -258,11 +278,22 @@ private fun Main(library: Library, player: PlayerConnection, onFolder: () -> Uni
                         onClick = { menu = false; reporting = true },
                     )
                     DropdownMenuItem(text = { Text("Change music folder") }, onClick = { menu = false; onFolder() })
+                    DropdownMenuItem(
+                        text = { Text("Version ${BuildConfig.VERSION_NAME}", color = TD.muted) },
+                        onClick = {}, enabled = false,
+                    )
                 }
             }
         }
+        update?.let { u ->
+            Row(
+                Modifier.fillMaxWidth().background(TD.violet.copy(alpha = 0.6f))
+                    .clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.url))) }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            ) { Text("Version ${u.version} is out. Tap to download it.", color = Color.White) }
+        }
         Box(Modifier.weight(1f)) {
-            when (val r = stack.lastOrNull()) {
+            KeepPlace(tab, stack) { when (val r = stack.lastOrNull()) {
                 null -> when (tab) {
                     Tab.Artists -> ArtistsTab(nav)
                     Tab.Albums -> AlbumGrid(nav, library.albums)
@@ -276,7 +307,7 @@ private fun Main(library: Library, player: PlayerConnection, onFolder: () -> Uni
                 is Route.Playlist -> PlaylistScreen(nav, r.id)
                 is Route.Own -> OwnPlaylistScreen(nav, r.id) { stack.removeAt(stack.lastIndex) }
                 Route.Playing -> NowPlaying(player, store, onReview = review) { stack.add(Route.Artist(it)) }
-            }
+            } }
         }
         if (stack.lastOrNull() != Route.Playing) {
             MiniPlayer(player) { stack.add(Route.Playing) }

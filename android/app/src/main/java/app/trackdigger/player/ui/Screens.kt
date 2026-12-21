@@ -58,9 +58,6 @@ class Nav(
     val addTo: (List<PlaylistEntry>) -> Unit,
     val openOwn: (String) -> Unit,
     val newPlaylist: () -> Unit,
-    /** Kept by the main screen, so coming back from an artist lands where you were. */
-    val artistsList: androidx.compose.foundation.lazy.LazyListState,
-    val genresList: androidx.compose.foundation.lazy.LazyListState,
 )
 
 @Composable
@@ -86,7 +83,7 @@ fun SongList(
 
 @Composable
 fun ArtistsTab(nav: Nav) {
-    LazyColumn(Modifier.fillMaxSize(), state = nav.artistsList, contentPadding = listPadding) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding) {
         items(nav.library.artists, key = { it.name }) { a ->
             val first = a.allSongs.firstOrNull()
             ListRow(
@@ -128,7 +125,7 @@ fun AlbumGrid(nav: Nav, albums: List<Album>, header: @Composable () -> Unit = {}
 
 @Composable
 fun GenresTab(nav: Nav) {
-    LazyColumn(Modifier.fillMaxSize(), state = nav.genresList, contentPadding = listPadding) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding) {
         items(nav.library.genres, key = { it.first }) { (genre, songs) ->
             ListRow(genre, "${songs.size} songs", leading = {
                 val s = songs.first()
@@ -206,7 +203,7 @@ fun SearchTab(nav: Nav) {
 @Composable
 fun ArtistScreen(nav: Nav, name: String) {
     val a = nav.library.artist(name) ?: return
-    var sortBy by remember(a.name) { mutableStateOf("name") }
+    var sortBy by rememberSaveable(a.name) { mutableStateOf("name") }
     val loose = remember(a.name, sortBy) {
         when (sortBy) {
             "duration" -> a.loose.sortedByDescending { it.duration ?: 0.0 }
