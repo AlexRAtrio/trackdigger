@@ -382,7 +382,7 @@ class Engine:
             )
             bad = artist.lower().strip("<>[]() ") in NO_ARTIST
             if bad or not set(_words(artist)) <= set(_words(text)):
-                t.artist = b.get("artist") or t.artist
+                t.artist = b.get("artist") or None  # blank before: blank again, for Review
                 if b.get("title"):
                     t.title = b["title"]
                 self.state.save(t)

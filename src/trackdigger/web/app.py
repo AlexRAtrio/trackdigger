@@ -1131,7 +1131,8 @@ def serve(
     print(f"TrackDigger is running at {url}  (Ctrl+C to stop)")
     if app.state.mcp_on:
         print(f"Claude Code on this computer: http://127.0.0.1:{port}/mcp")
-        print(f"Claude connector: {mcp_public_url(settings, port)}  (see docs/mcp.md)")
+        # the link holds a secret: the log only says where to find it
+        print("Claude connector: on (its private link is on the Settings page)")
     if open_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     funnel_token = ""
