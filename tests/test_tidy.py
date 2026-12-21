@@ -513,3 +513,38 @@ def test_genre_questions_page_sets_genres_and_files_songs(engine, filed, setting
     assert r.status_code == 303
     assert engine.state.get(t.video_id).genre == "Jazz"
     assert t.artist not in client.get("/genres/ask").text
+
+
+def test_a_genre_never_takes_over_a_mix_named_after_something_else(engine, filed, settings):
+    settings.small_artist_songs = 3
+    a, b = filed[0], filed[1]
+    own = engine.state.get(a.video_id)
+    own.album, own.album_artist, own.release_type = (
+        "Spanish & Catalan Mix",
+        "Various Artists",
+        "mix",
+    )
+    own.genre, own.pre_mix = "Folk", {"album": None}
+    engine.state.save(own)
+    engine.update(b.video_id, fields={"genre": "Folk"})
+    engine.regroup()
+    assert engine.state.get(a.video_id).album == "Spanish & Catalan Mix"  # stays where it was
+    assert engine.state.get(b.video_id).album == "Folk Mix"
+    assert engine._mix_genre("Citypop Mix") == "City Pop"
+
+
+def test_the_title_track_sits_in_its_album_but_a_lone_one_is_a_single(engine, filed):
+    a, b = filed[0], filed[1]
+    engine.update(
+        a.video_id, fields={"artist": "X", "title": "Tokyo Sniper", "album": "Tokyo Sniper"}
+    )
+    engine.regroup()
+    assert Path(engine.state.get(a.video_id).output_path).parent.name == "X"
+    engine.update(b.video_id, fields={"artist": "X", "title": "Other", "album": "Tokyo Sniper"})
+    for v in (a.video_id, b.video_id):
+        t = engine.state.get(v)
+        t.album_artist, t.release_type, t.year = "X", None, None
+        engine.state.save(t)
+    engine.regroup()
+    folders = {Path(engine.state.get(v).output_path).parent.name for v in (a.video_id, b.video_id)}
+    assert folders == {"Tokyo Sniper"}

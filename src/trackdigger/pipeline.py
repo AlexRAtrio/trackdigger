@@ -1359,11 +1359,14 @@ class Engine:
 
     @staticmethod
     def _is_single(t: Track) -> bool:
+        return t.release_type == "single" or library.canonical_album(t.album)[1] == "single"
+
+    @staticmethod
+    def _named_like_its_album(t: Track) -> bool:
+        """Either a single (Deezer and iTunes name its album after the song) or the title track
+        of a real album: only the album's other songs can tell."""
         from .titles import normalize
 
-        if t.release_type == "single" or library.canonical_album(t.album)[1] == "single":
-            return True
-        # A "single" whose album is just the song's own title (Deezer and iTunes do this).
         return bool(t.album) and normalize(t.album) == normalize(t.title or t.yt_title)
 
     def _groups(self, extra: Track | None = None) -> dict[tuple[str, str], list[Track]]:
@@ -1394,6 +1397,8 @@ class Engine:
         groups = groups if groups is not None else self._groups(extra=track)
         key = library.album_key(track.album_artist or track.artist, track.album)
         members = sorted(groups.get(key, [track]), key=lambda t: (t.added_at, t.video_id))
+        if all(self._named_like_its_album(m) for m in members):
+            return False, track.album, track.year  # a single, maybe in several versions
         name = library.canonical_album(members[0].album)[0] or track.album
         year = min((m.year for m in members if m.year), default=track.year)
         return len(members) >= self.settings.min_album_songs, name, year
@@ -1413,14 +1418,25 @@ class Engine:
                 counts[key] = counts.get(key, 0) + 1
         return counts
 
+    @staticmethod
+    def _mix_genre(album: str | None) -> str | None:
+        """The genre a mix is named after ("Citypop Mix" -> "City Pop"), if it is."""
+        from .metadata.recs import GENRES, broad_genre
+
+        if not album or not album.endswith(" Mix"):
+            return None
+        name = album.removesuffix(" Mix")
+        return name if name in GENRES else broad_genre(name)
+
     def _mix_names(self) -> dict[str, str]:
         """genre -> the name of the genre mix already in the library ("Citypop Mix"), so new
-        songs join it instead of starting a second folder."""
+        songs join it instead of starting a second folder. A mix named after something else
+        ("Spanish & Catalan Mix") never becomes a genre's mix, whatever songs it holds."""
         seen: dict[str, dict[str, int]] = {}
         for t in self.state.tracks(status="written"):
             if t.release_type == "mix" and t.album_artist == tidy.VARIOUS and t.album:
                 g = self._genre(t)
-                if g and t.album.endswith(" Mix"):
+                if g and self._mix_genre(t.album) == g:
                     seen.setdefault(g, {}).setdefault(t.album, 0)
                     seen[g][t.album] += 1
         return {g: max(names, key=names.get) for g, names in seen.items()}
@@ -1446,8 +1462,8 @@ class Engine:
         if small:
             names = mix_names if mix_names is not None else self._mix_names()
             mix = names.get(genre) or f"{genre} Mix"
-            if t.pre_mix and t.album == mix:
-                return False
+            if t.pre_mix and (t.album == mix or not self._mix_genre(t.album)):
+                return False  # there already, or in a mix of your own ("Spanish & Catalan Mix")
             if not t.pre_mix:
                 t.pre_mix = {
                     "album": t.album,
