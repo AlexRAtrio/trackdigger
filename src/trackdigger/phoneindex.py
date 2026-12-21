@@ -62,6 +62,17 @@ def build(engine: Engine, report_url: str | None = None) -> dict:
             }
         )
         known.add(t.video_id)
+    # the same artist written with different capitals is one artist on the phone
+    for field in ("artist", "album_artist"):
+        counts: dict[str, dict[str, int]] = {}
+        for s in songs:
+            if s[field]:
+                spell = counts.setdefault(s[field].casefold(), {})
+                spell[s[field]] = spell.get(s[field], 0) + 1
+        best = {k: max(v, key=lambda n: (v[n], n != n.upper())) for k, v in counts.items()}
+        for s in songs:
+            if s[field]:
+                s[field] = best[s[field].casefold()]
     songs.sort(key=lambda s: s["path"].lower())
 
     playlists = []

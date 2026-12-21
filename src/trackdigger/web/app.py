@@ -689,9 +689,19 @@ def create_app(
                 status_code=303,
             )
         result = tidy.apply(e, list(ids))
-        msg = f"Applied {result['applied']}" + (
-            f", skipped {result['skipped']}" if result["skipped"] else ""
-        )
+        msg = f"Applied {result['applied']}"
+        if result["skipped"]:
+            from collections import Counter
+
+            wanted = set(ids)
+            why = Counter(
+                p["note"] or "no reason given"
+                for p in e.state.ai_proposals(status="skipped")
+                if p["id"] in wanted
+            )
+            msg += f", skipped {result['skipped']}: " + "; ".join(
+                f"{n} × {reason}" for reason, n in why.most_common()
+            )
         return RedirectResponse(f"/tidy?done={quote(msg)}", status_code=303)
 
     @app.post("/recommendations/connect")

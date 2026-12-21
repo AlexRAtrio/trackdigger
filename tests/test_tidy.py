@@ -452,3 +452,28 @@ def test_fixes_never_undo_covers_and_duplicates_go_to_the_trash(engine, filed):
     assert not out.exists()
     trash = engine.library / ".trackdigger" / "trash" / "tidy-duplicates"
     assert (trash / out.relative_to(engine.library)).exists()
+
+
+def test_a_cover_can_move_to_the_singer_the_video_names(engine, filed):
+    from dataclasses import replace
+
+    t = replace(
+        filed[0],
+        artist="The Beatles",
+        title="Blackbird",
+        yt_title="Blackbird - The Beatles (cover)",
+        yt_channel="Sara Niemietz",
+    )
+    assert not tidy.harmful(t, {"artist": "Sara Niemietz", "title": "Blackbird (Beatles cover)"})
+
+
+def test_phone_index_joins_artists_that_differ_only_in_capitals(engine, filed):
+    from trackdigger import phoneindex
+
+    a, b = filed[0], filed[1]
+    engine.update(a.video_id, fields={"artist": "Luar na Lubre", "album_artist": "Luar na Lubre"})
+    engine.update(b.video_id, fields={"artist": "LUAR NA LUBRE", "album_artist": "LUAR NA LUBRE"})
+    songs = phoneindex.build(engine)["songs"]
+    assert {s["album_artist"] for s in songs if s["id"] in (a.video_id, b.video_id)} == {
+        "Luar na Lubre"
+    }

@@ -77,6 +77,9 @@ def harmful(t: Track, change: dict) -> bool:
     new_artist = change.get("artist")
     if new_artist and t.artist and similarity(t.artist, new_artist) < 0.85:
         said = normalize(f"{t.yt_title or ''} {t.title or ''}")
+        named = normalize(f"{said} {t.yt_channel or ''}")
+        if normalize(new_artist) and normalize(new_artist) in named:
+            return False  # the video or its channel names the new artist: fine (e.g. a cover)
         if normalize(t.artist) and normalize(t.artist) in said:
             return True  # the video names this performer: don't hand the song to someone else
         if "cover" in old_title and normalize(new_artist) in normalize(old_title.replace("(", " ")):
@@ -154,6 +157,18 @@ def find(engine: Engine, job: Job) -> int:
             if name and name != VARIOUS:
                 counts[name] = counts.get(name, 0) + 1
     names = sorted(counts.items(), key=lambda kv: (normalize(kv[0]), kv[0]))
+    # names that differ only in capitals need no model: keep the spelling with the most songs
+    by_case: dict[str, list[str]] = {}
+    for name, _ in names:
+        by_case.setdefault(name.casefold(), []).append(name)
+    for spellings in by_case.values():
+        if len(spellings) > 1:
+            keep = max(spellings, key=lambda n: (counts[n], n != n.upper()))
+            new += engine.state.add_ai_proposal(
+                "artist",
+                {"to": keep, "from": sorted(set(spellings) - {keep})},
+                "Same name, only the capitals differ",
+            )
     chunks = [names[i : i + ai.ARTIST_BATCH] for i in range(0, len(names), ai.ARTIST_BATCH)]
     songs = [tracks[i : i + ai.BATCH] for i in range(0, len(tracks), ai.BATCH)]
     checks = [
@@ -351,8 +366,12 @@ def apply(engine: Engine, ids: list[int], job: Job | None = None) -> dict[str, i
                 st.set_ai_status([pid], "skipped", "Not certainly the same recording, so kept")
                 done["skipped"] += 1
                 continue
+            # keep the copy a playlist holds: a sync would bring a removed one back
+            members = [data["keep"], *data["drop"]]
+            listed = [v for v in members if st.in_active_playlist(v)]
+            keep_id = listed[0] if listed else data["keep"]
             removed = 0
-            for vid in data["drop"]:
+            for vid in [v for v in members if v != keep_id]:
                 try:
                     st.get(vid)
                 except KeyError:
@@ -362,7 +381,9 @@ def apply(engine: Engine, ids: list[int], job: Job | None = None) -> dict[str, i
                 engine.trash_song(vid, "tidy-duplicates")
                 removed += 1
             note = (
-                f"{removed} removed" if removed else "Still in a playlist, so nothing was removed"
+                f"{removed} moved to the trash"
+                if removed
+                else "Every copy is in a YouTube playlist, so nothing was removed"
             )
             if not removed:
                 st.set_ai_status([pid], "skipped", note)
