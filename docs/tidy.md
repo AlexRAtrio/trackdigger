@@ -53,3 +53,13 @@ only proposes: you approve each change.
 
 Paste the key on the Tidy or Settings page; it is saved in TrackDigger's settings folder. A
 `.env` in the folder you run TrackDigger from, or in the library folder, works too.
+
+## File all with Claude (Review)
+
+The **File all with Claude** button on the Review page empties Review in one go. Claude
+names every waiting song (artist, title, genre; covers, swapped names, missing brackets and
+channel names such as "NPR" are fixed), TrackDigger looks up its album, year and cover online
+(only for the same recording), and files it. Mixes whose cut points come from chapters, the
+description or a comment track list are named the same way and split. Mixes cut only at
+silences and suggested trims still wait for you, because audio is never cut without you. A
+database backup is made first, and every name change can be undone on the song's page.

@@ -276,3 +276,51 @@ def test_more_than_a_thousand_ticked_proposals_can_be_applied(engine, settings):
     ids = [("ids", str(i)) for i in range(1, 1500)] + [("action", "reject")]
     r = client.post("/tidy/act", data=ids, follow_redirects=False)
     assert r.status_code == 303
+
+
+def test_file_all_names_and_files_every_song_waiting_in_review(settings, engine):
+    url = "https://yt.test/list=A"
+    engine.backend.playlists[url] = [
+        {"id": "rrrrrrrrrr1", "title": "St. Paul And The Broken Bones: NPR Music Tiny Desk"},
+        {"id": "rrrrrrrrrr2", "title": "Kimamani Reflection (New Version"},
+    ]
+    settings.auto_approve = 2.0
+    settings.ai_before_review = False  # both wait in Review
+    engine.add_playlist(url)
+    engine.run()
+    assert {t.status for t in engine.state.tracks(status="review")} == {"review"}
+
+    def handler(request):
+        songs = [
+            {
+                "n": 1,
+                "artist": "St. Paul and the Broken Bones",
+                "title": "Tiny Desk Concert",
+                "genre": "Soul & R&B",
+                "sure": True,
+                "reason": "NPR is the channel",
+            },
+            {
+                "n": 2,
+                "artist": "Anri",
+                "title": "Kimamani Reflection (New Version",
+                "genre": "City Pop",
+                "sure": True,
+                "reason": "album by Anri",
+            },
+        ]
+        body = {"type": "tool_use", "name": "check_songs", "input": {"songs": songs}}
+        return httpx.Response(200, json={"content": [body]})
+
+    engine.ai = ai.AIClient(key="k", client=fake_client(handler))
+    job = engine.file_all()
+    assert not job.running and job.done == 2
+    a, b = engine.state.get("rrrrrrrrrr1"), engine.state.get("rrrrrrrrrr2")
+    assert (a.artist, a.title, a.status) == (
+        "St. Paul and the Broken Bones",
+        "Tiny Desk Concert",
+        "written",
+    )
+    assert b.title == "Kimamani Reflection (New Version)" and b.status == "written"
+    assert engine.state.ai_fixes("rrrrrrrrrr1")  # can be undone on the song's page
+    assert engine.state.tracks(status="review") == []

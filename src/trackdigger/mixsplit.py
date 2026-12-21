@@ -128,6 +128,14 @@ def propose(
     return ("comments", best) if best else ("", [])
 
 
+def close_brackets(text: str) -> str:
+    """'Kimamani Reflection (New Version' -> '... (New Version)'."""
+    for o, c in ("()", "[]", "（）"):
+        if text.count(o) > text.count(c):
+            text += c * (text.count(o) - text.count(c))
+    return text
+
+
 def fit(parts: list[dict], shift: float, duration: float) -> list[dict]:
     """Another upload's parts moved by `shift` seconds and trimmed to this copy's length.
     A song cut short at either edge is kept if most of it is there."""

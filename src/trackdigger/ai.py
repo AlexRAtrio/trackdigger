@@ -388,6 +388,35 @@ def check_prompt(
     )
 
 
+def file_prompt(rows: list[tuple[int, str, str, str, str]], genres: tuple[str, ...]) -> str:
+    """Name songs that are waiting in Review so they can be filed: `rows` are
+    (n, video title, channel, current artist, current title)."""
+    lines = "\n".join(f"{n} | {v} | {c} | {a} | {t}" for n, v, c, a, t in rows)
+    return (
+        "Each line is one song waiting to be filed in a music library: `n | video title | "
+        "channel | current artist | current title`. Songs cut from a longer video (an album, a "
+        "concert, a playlist) show that video's title. Return EVERY song with the artist, title "
+        "and genre to file it under. Every song must get an artist and a title.\n"
+        "Rules:\n"
+        "- The artist is the performer. For a part of a full album or concert by one artist, it "
+        "is the artist the video title names. Otherwise take it from the current values or the "
+        "video title. Use the channel only when nothing else names a performer (a channel "
+        "posting its own music), never for a TV show, radio or magazine channel when the video "
+        "title names the band (e.g. 'NPR' -> the band of the Tiny Desk concert).\n"
+        "- Fix clear mistakes: artist and title swapped, a missing closing bracket, track "
+        "numbers such as '1..' or '05.', leftovers such as '(Official Video)', 'HD', 'Lyrics', "
+        "a year stuck to the title, odd capitals in an all-caps title.\n"
+        "- Keep markers that say which recording it is (live, acoustic, remix, demo, version, "
+        "instrumental, extended) in the title, in round brackets.\n"
+        "- A cover: the artist is the performer, and the title is the song name followed by "
+        "'(<original artist> cover)', the original artist only when you are certain.\n"
+        "- A whole concert or session kept as one song: title it like 'Tiny Desk Concert' or "
+        "'Back Porch Session' with the performer as artist.\n"
+        f"- genre: exactly one of: {', '.join(genres)}.\n"
+        "- sure: true when the artist and title are right; reason: what you changed.\n\n" + lines
+    )
+
+
 def check_songs(client: AIClient, prompt: str) -> list[dict]:
     out = client.call(prompt, CHECK_TOOL).get("songs")
     return [s for s in out or [] if isinstance(s, dict) and isinstance(s.get("n"), int)]

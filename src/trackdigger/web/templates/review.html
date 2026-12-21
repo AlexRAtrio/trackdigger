@@ -24,6 +24,15 @@
 {% endblock %}
 {% block content %}
 <h1>Review</h1>
+<div class="panel">
+  <div class="row">
+    <form hx-post="/review/file-all" hx-target="#job" hx-swap="outerHTML">
+      <button class="primary" {{ 'disabled' if job.running or not ai_ready }}>File all with Claude</button>
+    </form>
+    <span class="muted">Claude names every waiting song (artist, title, genre), looks up its album, year and cover online, and files it. Mixes with a track list are split the same way. Mixes cut only at silences and suggested trims still wait for you. Each change can be undone on the song's page.{% if not ai_ready %} <b class="conf low">Add your Anthropic key in Settings first.</b>{% endif %}</span>
+  </div>
+  {% include "_job.html" %}
+</div>
 {% if lost %}
 <h2 id="lost">Songs whose video is gone</h2>
 <p class="muted">These videos were deleted or blocked on YouTube. TrackDigger found other uploads that might be the same recording, but isn't sure. Pick the one that is, or say none of them. The song keeps the name of the video in your playlist.</p>

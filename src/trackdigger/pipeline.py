@@ -234,6 +234,121 @@ class Engine:
             self._run_lock.release()
         return job
 
+    def file_all(self, job: Job | None = None) -> Job:
+        """Review, done by Claude: each waiting song is named by the AI (artist, title, genre),
+        looked up online for its album, year and cover, and filed. Mixes whose cut points came
+        from a track list (not only from silences) are named the same way and split. Trims
+        are left alone: audio is never cut without you. Every change can be undone on the
+        song's page."""
+        if not self.ai.configured:
+            raise RuntimeError("No Anthropic API key: add it in Settings")
+        if not self._run_lock.acquire(blocking=False):
+            raise RuntimeError("A run is already in progress")
+        job = self.job = job or Job()
+        job.label, job.running, job.started_at = "File all with Claude", True, now()
+        try:
+            self.state.backup("before-file-all", min_age=0)
+            mixes = [m for m in self.state.mixes(status="review") if m["source"] != "silence"]
+            songs = self.state.tracks(status="review")
+            job.total = len(mixes) + len(songs)
+            for m in mixes:
+                job.checkpoint()
+                self._file_mix(m, job)
+                job.done += 1
+            # parts just split with no name come back to Review: name them too
+            songs = self.state.tracks(status="review")
+            job.total = job.done + len(songs)
+            for i in range(0, len(songs), ai.CHECK_BATCH):
+                job.checkpoint()
+                self._file_songs(songs[i : i + ai.CHECK_BATCH], job)
+            job.say(f"Done: {job.done} filed. Mixes cut only at silences and trims wait for you.")
+        except Stopped:
+            job.say("Stopped.")
+        except Exception as e:  # noqa: BLE001
+            log.debug("File all failed", exc_info=True)
+            job.say(f"Stopped: {e}")
+        finally:
+            job.running = False
+            job.finished_at = now()
+            self._run_lock.release()
+        return job
+
+    def _ai_names(self, rows: list[tuple[str, str, str, str]]) -> list[dict | None]:
+        """rows: (video title, channel, artist, title) -> the AI's answer for each, in order."""
+        from .metadata.recs import GENRES
+
+        prompt = ai.file_prompt(
+            [(n, v, c or "", a or "", t or "") for n, (v, c, a, t) in enumerate(rows, 1)], GENRES
+        )
+        got = {s["n"]: s for s in ai.check_songs(self.ai, prompt)}
+        out: list[dict | None] = []
+        for n in range(1, len(rows) + 1):
+            s = got.get(n)
+            artist = " ".join(str((s or {}).get("artist") or "").split())
+            title = mixsplit.close_brackets(" ".join(str((s or {}).get("title") or "").split()))
+            genre = (s or {}).get("genre")
+            out.append(
+                {
+                    "artist": artist,
+                    "title": title,
+                    "genre": genre if genre in GENRES else None,
+                    "reason": " ".join(str((s or {}).get("reason") or "").split())[:300],
+                }
+                if artist and title
+                else None
+            )
+        return out
+
+    def _file_mix(self, m: dict, job: Job) -> None:
+        mix = self.state.get(m["video_id"])
+        parts = [dict(p) for p in m["parts"]]
+        named = [p for p in parts if p.get("title")]
+        if named:
+            rows = [(mix.yt_title, mix.yt_channel, p.get("artist"), p["title"]) for p in named]
+            for p, s in zip(named, self._ai_names(rows), strict=True):
+                if s:
+                    p["artist"], p["title"] = s["artist"], s["title"]
+        job.say(f"Splitting {mix.yt_title} into {len(parts)} songs")
+        self.split_mix(m["video_id"], parts, job)
+
+    def _file_songs(self, songs: list[Track], job: Job) -> None:
+        rows = []
+        for t in songs:
+            parent = self.state.get(t.video_id.split("~")[0]) if "~" in t.video_id else None
+            video = parent.yt_title if parent else t.yt_title
+            rows.append((video, t.yt_channel, t.artist, t.title or t.yt_title))
+        try:
+            answers = self._ai_names(rows)
+        except ai.AIError as e:
+            job.say(f"  AI unavailable: {e}")
+            return
+        for t, s in zip(songs, answers, strict=True):
+            job.checkpoint()
+            if not s:
+                job.say(f"  Left in Review (no name): {t.yt_title}")
+                continue
+            before = {"artist": t.artist, "title": t.title, "genre": t.genre}
+            try:
+                # online: album, year and cover for this same recording (the name stays)
+                self._match(t, {}, query=ParsedTitle(s["artist"], s["title"], how="query"))
+            except Exception:  # noqa: BLE001 - offline: file it with the name only
+                log.debug("Lookup failed for %s", t.video_id, exc_info=True)
+            t.artist, t.title = s["artist"], s["title"]
+            t.genre = t.genre or s["genre"]
+            t.edited = True
+            t.match_source = f"{t.match_source or 'video title'} + AI"
+            after = {"artist": t.artist, "title": t.title, "genre": t.genre}
+            if after != before:
+                self.state.add_ai_fix(t.video_id, before, after, s["reason"] or "Filed from Review")
+            t.status = "approved"
+            self.state.save(t)
+            try:
+                self.write(t, job)
+                job.done += 1
+                job.say(f"  Filed {t.artist} - {t.title}")
+            except Exception as e:  # noqa: BLE001
+                job.say(f"  Could not file {t.yt_title}: {e}")
+
     def recommend(self, job: Job | None = None, genre: str | None = None) -> Job:
         """Look for new recommendations. Downloads nothing."""
         if not self._run_lock.acquire(blocking=False):

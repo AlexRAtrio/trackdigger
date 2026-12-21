@@ -218,7 +218,16 @@ def create_app(
                 {**m, "track": e.state.get(m["video_id"])} for m in e.state.mixes(status="review")
             ],
             recheck=dict(RECHECK),
+            ai_ready=e.ai.configured,
         )
+
+    @app.post("/review/file-all", response_class=HTMLResponse)
+    def review_file_all(request: Request):
+        e = eng()
+        if not e.job.running:
+            job = e.job = Job(running=True)
+            threading.Thread(target=_safe_file_all, args=(e, job), daemon=True).start()
+        return templates.TemplateResponse(request, "_job.html", {"job": e.job})
 
     @app.post("/replace/{video_id}")
     def replace_choose(video_id: str, chosen: str = Form("")):
@@ -990,6 +999,14 @@ def _start_queued(engine: Engine) -> bool:
 def _safe_genres(engine: Engine, job: Job) -> None:
     try:
         engine.scan_genres(job)
+    except RuntimeError as e:
+        engine.job.say(str(e))
+        engine.job.running = False
+
+
+def _safe_file_all(engine: Engine, job: Job) -> None:
+    try:
+        engine.file_all(job)
     except RuntimeError as e:
         engine.job.say(str(e))
         engine.job.running = False
