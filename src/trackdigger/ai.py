@@ -258,7 +258,7 @@ class AIClient:
             )
         body = {
             "model": self.model,
-            "max_tokens": 4096,
+            "max_tokens": 16000,
             "system": SYSTEM,
             "tools": [tool],
             "tool_choice": {"type": "tool", "name": tool["name"]},
@@ -386,6 +386,38 @@ def check_prompt(
         "does not state who performs it, sure is false.\n\n"
         f"Known artists: {known}\n\n" + lines
     )
+
+
+LIST_TOOL = {
+    "name": "judge_list",
+    "description": "Say whether these labels are a real track list.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "is_track_list": {"type": "boolean"},
+            "reason": {"type": "string"},
+        },
+        "required": ["is_track_list", "reason"],
+    },
+}
+
+
+def list_prompt(video_title: str, labels: list[str]) -> str:
+    joined = "\n".join(f"- {x}" for x in labels)
+    return (
+        f"A long video, '{video_title}', is about to be cut into separate songs at these "
+        "time-stamped labels (found in its chapters, description or a comment):\n"
+        f"{joined}\n\n"
+        "Is this a real track list, where each label names a separate song, piece or movement "
+        "worth keeping as its own track? Answer false for viewers' reactions or jokes "
+        "('goosebumps', 'best part'), scene or story descriptions, sections or bar numbers "
+        "inside one piece, or anything else that is not a list of songs."
+    )
+
+
+def judge_list(client: AIClient, video_title: str, labels: list[str]) -> tuple[bool, str]:
+    out = client.call(list_prompt(video_title, labels), LIST_TOOL)
+    return bool(out.get("is_track_list")), str(out.get("reason") or "")
 
 
 def file_prompt(rows: list[tuple[int, str, str, str, str]], genres: tuple[str, ...]) -> str:

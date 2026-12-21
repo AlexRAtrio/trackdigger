@@ -333,11 +333,23 @@ def test_a_longer_upload_with_a_list_is_lined_up_by_sound(mix_engine, tmp_path):
 
 
 def test_file_all_splits_a_mix_that_has_a_track_list_with_ai_names(mix_engine):
+    import json
+
     import httpx
 
     from trackdigger import ai
 
+    verdict = {"ok": True}
+
     def handler(request):
+        if json.loads(request.content)["tool_choice"]["name"] == "judge_list":
+            ok = verdict["ok"]
+            body = {
+                "type": "tool_use",
+                "name": "judge_list",
+                "input": {"is_track_list": ok, "reason": "fans' comments"},
+            }
+            return httpx.Response(200, json={"content": [body]})
         songs = [
             {
                 "n": n,
@@ -358,3 +370,28 @@ def test_file_all_splits_a_mix_that_has_a_track_list_with_ai_names(mix_engine):
     assert e.state.get("mixvid00001").status == "split"
     parts = [e.state.get(f"mixvid00001~0{i}") for i in (1, 2, 3)]
     assert all(p.status == "written" and p.artist == "Anri" for p in parts)
+    assert all(p.genre == "City Pop" for p in parts)
+    assert e.state.ai_fixes("mixvid00001~01")  # renamed parts can be undone
+
+
+def test_file_all_leaves_a_mix_cut_at_fans_comments(mix_engine):
+    import json
+
+    import httpx
+
+    from trackdigger import ai
+
+    def handler(request):
+        body = {
+            "type": "tool_use",
+            "name": "judge_list",
+            "input": {"is_track_list": False, "reason": "reactions"},
+        }
+        assert json.loads(request.content)["tool_choice"]["name"] == "judge_list"
+        return httpx.Response(200, json={"content": [body]})
+
+    e = mix_engine
+    e.ai = ai.AIClient(key="k", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    e.file_all()
+    assert e.state.get("mixvid00001").status == "mix"
+    assert e.state.get_mix("mixvid00001")["status"] == "review"

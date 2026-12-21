@@ -32,6 +32,7 @@ from .titles import ParsedTitle
 from .ytauth import YouTubeAuth
 
 log = logging.getLogger("trackdigger")
+NO_ARTIST = {"unknown", "unknown artist", "various", "various artists", "n/a", "?", "none", "-"}
 
 PENDING = ("new", "failed", "downloaded")
 MIN_SILENCE_SUGGESTION = 3.0  # seconds; shorter gaps are normal song intros and outros
@@ -258,9 +259,9 @@ class Engine:
             # parts just split with no name come back to Review: name them too
             songs = self.state.tracks(status="review")
             job.total = job.done + len(songs)
-            for i in range(0, len(songs), ai.CHECK_BATCH):
+            for i in range(0, len(songs), 20):
                 job.checkpoint()
-                self._file_songs(songs[i : i + ai.CHECK_BATCH], job)
+                self._file_songs(songs[i : i + 20], job)
             job.say(f"Done: {job.done} filed. Mixes cut only at silences and trims wait for you.")
         except Stopped:
             job.say("Stopped.")
@@ -285,6 +286,8 @@ class Engine:
         for n in range(1, len(rows) + 1):
             s = got.get(n)
             artist = " ".join(str((s or {}).get("artist") or "").split())
+            if artist.lower() in NO_ARTIST:
+                artist = ""  # not a name: better left for you in Review
             title = mixsplit.close_brackets(" ".join(str((s or {}).get("title") or "").split()))
             genre = (s or {}).get("genre")
             out.append(
@@ -302,22 +305,46 @@ class Engine:
     def _file_mix(self, m: dict, job: Job) -> None:
         mix = self.state.get(m["video_id"])
         parts = [dict(p) for p in m["parts"]]
+        for p in parts:
+            p["title"] = mixsplit.close_brackets(p.get("title") or "")
         named = [p for p in parts if p.get("title")]
         changes = []
-        if named:
-            rows = [(mix.yt_title, mix.yt_channel, p.get("artist"), p["title"]) for p in named]
-            try:
+        try:
+            if named:
+                ok, why = ai.judge_list(self.ai, mix.yt_title, [p["title"] for p in named])
+                if not ok:
+                    job.say(f"  Left in Review (not a real track list: {why}): {mix.yt_title}")
+                    return
+                rows = [(mix.yt_title, mix.yt_channel, p.get("artist"), p["title"]) for p in named]
                 answers = self._ai_names(rows)
-            except ai.AIError as e:
-                job.say(f"  Left in Review (AI unavailable): {mix.yt_title}: {e}")
-                return
-            for p, s in zip(named, answers, strict=True):
-                if s and (s["artist"], s["title"]) != (p.get("artist"), p["title"]):
-                    before = {"artist": p.get("artist"), "title": p["title"]}
-                    p["artist"], p["title"] = s["artist"], s["title"]
-                    changes.append((p, before, s["reason"]))
-        job.say(f"Splitting {mix.yt_title} into {len(parts)} songs")
-        made = self.split_mix(m["video_id"], parts, job)
+            else:
+                answers = []
+        except ai.AIError as e:
+            job.say(f"  Left in Review (AI unavailable): {mix.yt_title}: {e}")
+            return
+        for p, s in zip(named, answers, strict=True):
+            if not s:
+                continue
+            p["genre"] = s["genre"]
+            if (s["artist"], s["title"]) != (p.get("artist"), p["title"]):
+                before = {"artist": p.get("artist"), "title": p["title"]}
+                p["artist"], p["title"] = s["artist"], s["title"]
+                changes.append((p, before, s["reason"]))
+        # a few seconds of intro with no name, and songs you already have, are not filed
+        have = self._have()
+        keep = []
+        for p in parts:
+            if not p.get("title") and p["end"] - p["start"] < 30:
+                continue
+            if p.get("artist") and p.get("title") and self._key(p["artist"], p["title"]) in have:
+                job.say(f"  Already in your library, not filed again: {p['artist']} - {p['title']}")
+                continue
+            keep.append(p)
+        if not keep:
+            job.say(f"  Nothing new in {mix.yt_title}: kept as one recording in Review")
+            return
+        job.say(f"Splitting {mix.yt_title} into {len(keep)} songs")
+        made = self.split_mix(m["video_id"], keep, job)
         # log the renamed parts, so each can be undone on its song's page
         by_start = {round(t.segment[0], 2): t for t in made if t.segment}
         for p, before, reason in changes:
@@ -325,6 +352,19 @@ class Engine:
             if t:
                 after = {"artist": p["artist"], "title": p["title"]}
                 self.state.add_ai_fix(t.video_id, before, after, reason or "Named from Review")
+
+    @staticmethod
+    def _key(artist: str, title: str) -> tuple[str, str]:
+        from .titles import normalize
+
+        return normalize(artist), normalize(title)
+
+    def _have(self) -> set[tuple[str, str]]:
+        return {
+            self._key(t.artist, t.title)
+            for t in self.state.tracks(status="written")
+            if t.artist and t.title
+        }
 
     def _file_songs(self, songs: list[Track], job: Job) -> None:
         rows = []
@@ -340,6 +380,9 @@ class Engine:
         for t, s in zip(songs, answers, strict=True):
             job.checkpoint()
             if not s:
+                if t.title:
+                    t.title = mixsplit.close_brackets(t.title)
+                    self.state.save(t)
                 job.say(f"  Left in Review (no name): {t.yt_title}")
                 continue
             before = {"artist": t.artist, "title": t.title, "genre": t.genre}
@@ -798,6 +841,7 @@ class Engine:
                 title=p["title"] or None,
                 segment=[p["start"], p["end"]],
                 status="downloaded",
+                genre=p.get("genre"),
             )
             if t.artist and t.title:
                 self._match(t, {}, query=ParsedTitle(t.artist, t.title))

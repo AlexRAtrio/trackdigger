@@ -183,6 +183,7 @@ def clean_parts(parts: list[dict], duration: float | None = None) -> list[dict]:
                 "end": round(b, 2),
                 "artist": " ".join(str(p.get("artist") or "").split()) or None,
                 "title": " ".join(str(p.get("title") or "").split()),
+                **({"genre": p["genre"]} if p.get("genre") else {}),
             }
         )
     out.sort(key=lambda p: p["start"])
