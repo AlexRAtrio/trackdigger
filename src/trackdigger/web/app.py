@@ -43,7 +43,7 @@ BROWSERS = ["", "chrome", "firefox", "safari", "edge", "brave", "chromium", "ope
 
 REFILE_VERSION = 2  # bump to re-file the library once more after an update
 MIX_RECHECK_VERSION = 1  # bump to look again at mixes cut only at silences
-SMALL_FIX_VERSION = 1  # bump to have Claude re-check one-song artists once more
+SMALL_FIX_VERSION = 2  # bump to have Claude re-check one-song artists once more
 
 
 def create_app(
@@ -970,6 +970,8 @@ def _refile_once(engine: Engine) -> None:
         engine.job = job
         try:
             engine.fix_small_artists(job)
+            if not job.finished_ok:
+                return  # stopped: it carries on at the next start
             s.small_fixed = SMALL_FIX_VERSION
             s.library_refiled = REFILE_VERSION  # it re-files the library too
             save_settings(s)

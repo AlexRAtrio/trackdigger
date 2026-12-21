@@ -282,7 +282,7 @@ def test_file_all_names_and_files_every_song_waiting_in_review(settings, engine)
     url = "https://yt.test/list=A"
     engine.backend.playlists[url] = [
         {"id": "rrrrrrrrrr1", "title": "St. Paul And The Broken Bones: NPR Music Tiny Desk"},
-        {"id": "rrrrrrrrrr2", "title": "Kimamani Reflection (New Version"},
+        {"id": "rrrrrrrrrr2", "title": "Anri - Kimamani Reflection (New Version"},
     ]
     settings.auto_approve = 2.0
     settings.ai_before_review = False  # both wait in Review
@@ -373,3 +373,36 @@ def test_fix_small_artists_swaps_names_sets_genres_and_files_them_in_genre_mixes
     assert t.album == "Pop Mix" and t.album_artist == "Various Artists"
     assert Path(t.output_path).parent.name == "Pop Mix"
     assert engine.state.ai_fixes(t.video_id)
+
+
+def test_an_artist_written_nowhere_is_refused_and_old_guesses_are_put_back(engine, filed):
+    t = filed[0]
+    old_artist = t.artist
+    # an earlier run guessed an artist that appears nowhere in the song's source
+    engine.state.add_ai_fix(
+        t.video_id,
+        {"artist": old_artist, "title": t.title, "genre": None},
+        {"artist": "Jay & The Americans", "title": t.title, "genre": "Pop"},
+        "guess",
+    )
+    t.artist = "Jay & The Americans"
+    engine.state.save(t)
+
+    def handler(request):
+        songs = [
+            {
+                "n": n,
+                "artist": "Nine Inch Nails",
+                "title": "Hurt",
+                "genre": "Rock",
+                "sure": True,
+                "reason": "guess",
+            }
+            for n in range(1, 30)
+        ]
+        body = {"type": "tool_use", "name": "check_songs", "input": {"songs": songs}}
+        return httpx.Response(200, json={"content": [body]})
+
+    engine.ai = ai.AIClient(key="k", client=fake_client(handler))
+    engine.fix_small_artists()
+    assert engine.state.get(t.video_id).artist == old_artist

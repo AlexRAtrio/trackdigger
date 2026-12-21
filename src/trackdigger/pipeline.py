@@ -46,6 +46,7 @@ class Job:
     running: bool = False
     done: int = 0
     total: int = 0
+    finished_ok: bool = False  # a run that got to its end (not stopped)
     unit: str = "songs"  # what done/total count, shown next to the progress
     lines: list[str] = field(default_factory=list)
     started_at: str | None = None
@@ -217,6 +218,7 @@ class Engine:
             limit = max(self.settings.small_artist_songs, 1)
             counts = self._artist_counts()
             artist_genres = self.state.artist_genres()
+            self._undo_guessed_artists(job)
             recent = self.state.recently_fixed(hours=24)  # a run that was stopped: go on
             todo = [
                 t
@@ -265,8 +267,10 @@ class Engine:
             moved = self.regroup(job, only=changed) if changed else 0  # new names in the tags
             moved += self.regroup(job)  # and every song whose artist count changed
             job.say(f"Done: {len(changed)} songs fixed, {moved} moved.")
+            job.finished_ok = True
         except Stopped:
-            job.say("Stopped.")
+            job.say("Stopped. Re-filing what was fixed so far…")
+            self.regroup(Job())
         except Exception as e:  # noqa: BLE001
             log.debug("Fix small artists failed", exc_info=True)
             job.say(f"Stopped: {e}")
@@ -353,6 +357,40 @@ class Engine:
             self._run_lock.release()
         return job
 
+    def _undo_guessed_artists(self, job: Job) -> None:
+        """AI fixes of the last day that put an artist written nowhere in the song's source
+        (a guess, a translation, a cover's original artist): put the old name back."""
+        undone = 0
+        for f in self.state.ai_fixes(limit=100_000):
+            b, a = f["before"], f["after"]
+            artist = a.get("artist") or ""
+            if not artist or artist == b.get("artist"):
+                continue
+            try:
+                t = self.state.get(f["video_id"])
+            except KeyError:
+                continue
+            parent = self.state.get(t.video_id.split("~")[0]) if "~" in t.video_id else None
+            text = " ".join(
+                x or ""
+                for x in (
+                    parent.yt_title if parent else t.yt_title,
+                    t.yt_channel,
+                    b.get("artist"),
+                    b.get("title"),
+                )
+            )
+            bad = artist.lower().strip("<>[]() ") in NO_ARTIST
+            if bad or not set(_words(artist)) <= set(_words(text)):
+                t.artist = b.get("artist") or t.artist
+                if b.get("title"):
+                    t.title = b["title"]
+                self.state.save(t)
+                self.state.undo_ai_fix(f["id"])
+                undone += 1
+        if undone:
+            job.say(f"Put back {undone} artist names that were guesses")
+
     def _ai_names(self, rows: list[tuple[str, str, str, str]]) -> list[dict | None]:
         """rows: (video title, channel, artist, title) -> the AI's answer for each, in order."""
         from .metadata.recs import GENRES
@@ -360,13 +398,22 @@ class Engine:
         prompt = ai.file_prompt(
             [(n, v, c or "", a or "", t or "") for n, (v, c, a, t) in enumerate(rows, 1)], GENRES
         )
+        from .titles import normalize
+
         got = {s["n"]: s for s in ai.check_songs(self.ai, prompt)}
+        known = set(self.artist_names())
         out: list[dict | None] = []
         for n in range(1, len(rows) + 1):
             s = got.get(n)
             artist = " ".join(str((s or {}).get("artist") or "").split())
-            if artist.lower() in NO_ARTIST:
+            if artist.lower().strip("<>[]() ") in NO_ARTIST:
                 artist = ""  # not a name: better left for you in Review
+            video, channel, old_artist, old_title = rows[n - 1]
+            source = set(_words(" ".join(x or "" for x in rows[n - 1])))
+            if artist and not (set(_words(artist)) <= source or normalize(artist) in known):
+                # a name that is written nowhere (a guess, a translation, the original artist
+                # of a cover): keep the one the song had
+                artist = old_artist or ""
             title = mixsplit.close_brackets(" ".join(str((s or {}).get("title") or "").split()))
             genre = (s or {}).get("genre")
             out.append(

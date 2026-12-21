@@ -366,6 +366,9 @@ def test_file_all_splits_a_mix_that_has_a_track_list_with_ai_names(mix_engine):
 
     e = mix_engine
     e.ai = ai.AIClient(key="k", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    m = e.state.get("mixvid00001")
+    m.yt_title = "Anri - Great Mix"
+    e.state.save(m)
     e.file_all()
     assert e.state.get("mixvid00001").status == "split"
     parts = [e.state.get(f"mixvid00001~0{i}") for i in (1, 2, 3)]
