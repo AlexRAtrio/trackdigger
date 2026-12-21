@@ -435,3 +435,20 @@ def test_an_artist_written_nowhere_is_refused_and_old_guesses_are_put_back(engin
     engine.ai = ai.AIClient(key="k", client=fake_client(handler))
     engine.fix_small_artists()
     assert engine.state.get(t.video_id).artist == old_artist
+
+
+def test_fixes_never_undo_covers_and_duplicates_go_to_the_trash(engine, filed):
+    from dataclasses import replace
+
+    t = replace(filed[0], artist="Pomplamoose", title="Mr. Blue Sky (ELO cover)", yt_title="x")
+    assert tidy.harmful(t, {"artist": "ELO"})
+    assert tidy.harmful(t, {"title": "Mr. Blue Sky"})
+    assert not tidy.harmful(t, {"artist": "POMPLAMOOSE"})
+    named = replace(t, title="Mr. Blue Sky", yt_title="Mr. Blue Sky - Pomplamoose")
+    assert tidy.harmful(named, {"artist": "Electric Light Orchestra"})
+    a = filed[0]
+    out = Path(a.output_path)
+    engine.trash_song(a.video_id, "tidy-duplicates")
+    assert not out.exists()
+    trash = engine.library / ".trackdigger" / "trash" / "tidy-duplicates"
+    assert (trash / out.relative_to(engine.library)).exists()

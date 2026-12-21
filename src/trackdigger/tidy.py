@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import ai
-from .titles import normalize
+from .titles import normalize, similarity
 
 if TYPE_CHECKING:
     from .db import Track
@@ -64,6 +64,26 @@ def same_recording(a: Track, b: Track) -> bool:
     return False  # without both lengths we can't be sure
 
 
+KEEP_WORDS = ("cover", "live")
+
+
+def harmful(t: Track, change: dict) -> bool:
+    """A fix that undoes what we decided: covers stay under the performer, and a title keeps
+    "cover" or "live"."""
+    old_title = (t.title or t.yt_title or "").lower()
+    new_title = change.get("title")
+    if new_title and any(w in old_title and w not in new_title.lower() for w in KEEP_WORDS):
+        return True
+    new_artist = change.get("artist")
+    if new_artist and t.artist and similarity(t.artist, new_artist) < 0.85:
+        said = normalize(f"{t.yt_title or ''} {t.title or ''}")
+        if normalize(t.artist) and normalize(t.artist) in said:
+            return True  # the video names this performer: don't hand the song to someone else
+        if "cover" in old_title and normalize(new_artist) in normalize(old_title.replace("(", " ")):
+            return True  # "(Original Artist cover)": that is not who sings it
+    return False
+
+
 def _ask(engine: Engine, job: Job, prompt: str) -> dict:
     """One request, tried twice: a timed-out request is not silently skipped."""
     for attempt in (1, 2):
@@ -81,9 +101,23 @@ def _ask(engine: Engine, job: Job, prompt: str) -> dict:
 def prune(engine: Engine) -> int:
     """Reject waiting proposals that fail the checks above (also ones stored by older versions)."""
     bad = []
-    for p in engine.state.ai_proposals(status="proposed"):
+    waiting = engine.state.ai_proposals(status="proposed")
+    renamed = {n for p in waiting if p["kind"] == "artist" for n in p["payload"].get("from", [])}
+    for p in waiting:
         if _refused(p.get("reason")):
             bad.append(p["id"])
+        elif p["kind"] == "fix":
+            data = p["payload"]
+            if data.get("set", {}).get("artist") in renamed:
+                bad.append(p["id"])  # contradicts an artist-name suggestion
+                continue
+            try:
+                t = engine.state.get(data["video_id"])
+            except KeyError:
+                bad.append(p["id"])
+                continue
+            if harmful(t, data.get("set", {})):
+                bad.append(p["id"])
         elif p["kind"] == "duplicate":
             data = p["payload"]
             try:
@@ -166,7 +200,7 @@ def find(engine: Engine, job: Job) -> int:
                 if value and value != (getattr(t, field) or ""):
                     change[field] = value
             reason = _clean(f.get("reason")) or "Looks wrong"
-            if change and not _refused(reason):
+            if change and not _refused(reason) and not harmful(t, change):
                 payload = {
                     "video_id": t.video_id,
                     "label": _label(t),
@@ -255,7 +289,7 @@ def _check(engine: Engine, job: Job, tracks: list[Track]) -> int:
             ):
                 change["genre"] = genre
             reason = _clean(s.get("reason")) or "Checked against the video title"
-            if change and not _refused(reason):
+            if change and not _refused(reason) and not harmful(t, change):
                 payload = {
                     "video_id": t.video_id,
                     "label": _label(t),
@@ -301,6 +335,8 @@ def apply(engine: Engine, ids: list[int], job: Job | None = None) -> dict[str, i
                 t = None
             if not t or any((getattr(t, k) or "") != (v or "") for k, v in data["was"].items()):
                 note = "The song changed since this was proposed, so it was left alone"
+            elif harmful(t, data["set"]):
+                note = "Left alone: it would hand a cover to the original artist or drop cover/live"
             else:
                 engine.update(t.video_id, fields=data["set"])
                 touched.add(t.video_id)
@@ -323,7 +359,7 @@ def apply(engine: Engine, ids: list[int], job: Job | None = None) -> dict[str, i
                     continue
                 if st.in_active_playlist(vid):
                     continue  # a sync would just bring it back: leave it for you to decide
-                engine.forget(vid, delete_file=True)
+                engine.trash_song(vid, "tidy-duplicates")
                 removed += 1
             note = (
                 f"{removed} removed" if removed else "Still in a playlist, so nothing was removed"
@@ -332,7 +368,7 @@ def apply(engine: Engine, ids: list[int], job: Job | None = None) -> dict[str, i
                 st.set_ai_status([pid], "skipped", note)
                 done["skipped"] += 1
                 continue
-        skipped = (note or "").startswith("The song changed")
+        skipped = (note or "").startswith(("The song changed", "Left alone"))
         st.set_ai_status([pid], "skipped" if skipped else "applied", note)
         done["skipped" if skipped else "applied"] += 1
     if touched:

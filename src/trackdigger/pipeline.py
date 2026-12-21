@@ -1092,6 +1092,22 @@ class Engine:
 
     # clean-up ----------------------------------------------------------------------------
 
+    def trash_song(self, video_id: str, folder: str) -> None:
+        """Remove a song but keep its file in .trackdigger/trash/<folder>, so it can be restored."""
+        self.state.backup(f"before-{folder}", min_age=60)
+        track = self.state.get(video_id)
+        out = Path(track.output_path) if track.output_path else None
+        if out and out.exists():
+            trash = self.library / ".trackdigger" / "trash" / folder
+            try:
+                dest = trash / out.relative_to(self.library)
+            except ValueError:
+                dest = trash / out.name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(out, dest)
+            _prune_empty(out.parent, self.library)
+        self.state.delete_track(video_id)
+
     def forget(self, video_id: str, delete_file: bool = False) -> None:
         """Remove a song from TrackDigger's history and its cached audio. The library file is
         kept unless delete_file is set."""

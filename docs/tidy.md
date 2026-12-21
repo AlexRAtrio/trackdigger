@@ -26,12 +26,13 @@ covers or your files. Tag text is passed as data, not as instructions.
   re-filed.
 * **Wrong name or title:** one song; skipped if you edited it since.
 * **Duplicates:** only the same recording (a live, remix or cover is not a duplicate). The ones you
-  don't keep are deleted from the library, unless they are still in a YouTube playlist (a sync would
+  don't keep are moved to `.trackdigger/trash/tidy-duplicates` (so you can restore them), unless they are still in a YouTube playlist (a sync would
   bring them back). TrackDigger only keeps a duplicate suggestion when the artist, title and version
   match and the two files are within 5 seconds of each other in length; anything else is dropped, and
   checked again when you apply it.
 * Suggestions whose own reason says "not the same", "not a duplicate", "placeholder" and so on are
-  dropped. A request that times out is tried a second time.
+  dropped, and so are fixes that would hand a cover to the original artist, drop "cover" or "live"
+  from a title, or contradict an artist-name suggestion. A request that times out is tried a second time.
 
 A proposal you reject is never proposed again.
 
