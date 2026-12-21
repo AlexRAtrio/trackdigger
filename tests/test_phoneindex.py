@@ -194,3 +194,14 @@ def test_quit_button_is_local_only(settings, engine, monkeypatch):
         outside = {"Host": "alex-mac.tail1234.ts.net", "X-Forwarded-For": "34.1.2.3"}
         assert c.post("/quit", headers=outside).status_code == 404
         assert "stopped" in c.post("/quit").text and len(timers) == 1
+
+
+def test_an_album_with_one_song_here_is_no_album_on_the_phone(engine, settings):
+    settings.auto_approve = 0.0
+    engine.add_playlist(URL)
+    engine.run()
+    t = engine.state.tracks(status="written")[0]
+    t.album, t.album_artist, t.release_type = "Quelqu'un m'a dit", t.artist, "album"
+    engine.state.save(t)
+    song = {s["id"]: s for s in phoneindex.build(engine)["songs"]}[t.video_id]
+    assert song["album"] is None  # sits with the artist's loose songs, as in the folders

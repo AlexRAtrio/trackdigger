@@ -31,6 +31,7 @@ def build(engine: Engine, report_url: str | None = None) -> dict:
     genres = engine.state.artist_genres()
     songs: list[dict] = []
     known: set[str] = set()
+    groups = engine._groups()
     for t in engine.state.tracks(status="written"):
         if not t.output_path:
             continue
@@ -42,13 +43,16 @@ def build(engine: Engine, report_url: str | None = None) -> dict:
         duration = t.duration
         if t.segment:
             duration = max(0.0, t.segment[1] - t.segment[0])
+        # an album with only one of its songs here is no album on the phone either: the song
+        # sits with the artist's other loose songs, as it does in the folders on the computer
+        own_folder = engine._placement(t, groups)[0]
         songs.append(
             {
                 "id": t.video_id,
                 "path": rel.as_posix(),
                 "title": t.title or t.yt_title,
                 "artist": t.artist,
-                "album": t.album,
+                "album": t.album if own_folder else None,
                 "album_artist": t.album_artist or t.artist,
                 "year": t.year,
                 "track": t.track_no,
