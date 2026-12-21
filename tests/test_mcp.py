@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from trackdigger import mcp_server
+from trackdigger import library, mcp_server
 from trackdigger.mcp_server import LibraryTools, ToolError
 
 URL = "https://yt.test/list=A"
@@ -98,6 +98,32 @@ def test_delete_goes_to_trash_and_can_be_restored(tools, engine):
         engine.state.get(t.video_id)
     tools.undo(res["undo_id"])
     assert f.exists() and engine.state.get(t.video_id).status == "written"
+
+
+def test_undo_finds_a_free_name_when_another_song_took_the_old_one(tools, engine):
+    a, b = engine.state.tracks(status="written")
+    old = Path(a.output_path)
+    res = tools.apply_plan(tools.plan_delete_songs([a.video_id])["plan_id"], confirm=True)
+    old.parent.mkdir(parents=True, exist_ok=True)
+    Path(b.output_path).rename(old)  # the copy that was kept now has the name
+    b.output_path = str(old)
+    engine.state.save(b)
+    assert tools.undo(res["undo_id"]) == {"restored": 1}
+    back = Path(engine.state.get(a.video_id).output_path)
+    assert back != old and back.exists() and old.exists()
+    assert library.read_video_id(back) == a.video_id
+    assert library.read_video_id(old) == b.video_id
+
+
+def test_undo_says_when_a_file_is_no_longer_in_the_trash(tools, engine):
+    t = engine.state.tracks(status="written")[0]
+    res = tools.apply_plan(tools.plan_delete_songs([t.video_id])["plan_id"], confirm=True)
+    for f in Path(res["trash"]).rglob("*.mp3"):
+        f.unlink()
+    result = tools.undo(res["undo_id"])
+    assert result["restored"] == 0 and len(result["not_in_the_trash"]) == 1
+    with pytest.raises(KeyError):
+        engine.state.get(t.video_id)
 
 
 def test_songs_still_in_a_playlist_are_not_deleted(engine, settings):

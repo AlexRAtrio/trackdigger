@@ -23,7 +23,7 @@ from functools import wraps
 from pathlib import Path
 from typing import Any
 
-from . import __version__, mixsplit
+from . import __version__, library, mixsplit
 from .db import Track, now
 from .metadata.recs import GENRES
 from .pipeline import Engine, Job, _prune_empty
@@ -500,6 +500,8 @@ class LibraryTools:
         log = json.loads(path.read_text(encoding="utf-8"))
         if log.get("undone"):
             raise ToolError("Already undone")
+        if self.e.job.running:
+            raise ToolError("A run is in progress. Wait for it to finish.")
         self.state.backup("before-undo", min_age=0)
         if log["kind"] == "edit":
             touched = set()
@@ -512,24 +514,36 @@ class LibraryTools:
             self.e.regroup(Job(), only=touched)
             result = {"restored": len(touched)}
         else:
-            back = 0
+            back, already, missing = 0, [], []
             for it in log["items"]:
-                row = {k: v for k, v in it["row"].items()}
-                track = Track.from_row(row)
+                track = Track.from_row(dict(it["row"]))
+                try:
+                    current = self.state.get(track.video_id)
+                except KeyError:
+                    current = None
+                if current and current.output_path and Path(current.output_path).exists():
+                    already.append(track.video_id)  # it came back some other way: leave it be
+                    continue
                 if it["file"]:
                     src = self.trash_dir / undo_id / it["file"]
-                    dest = self.library / it["file"]
-                    if src.exists() and not dest.exists():
-                        dest.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.move(str(src), dest)
-                        track.output_path = str(dest)
-                try:
-                    self.state.get(track.video_id)
+                    if not src.exists():
+                        missing.append(it["file"])
+                        continue
+                    # Another song may have taken the name since, e.g. the copy that was kept.
+                    dest = library.unique_path(self.library / it["file"], track.video_id)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(src), dest)
+                    track.output_path = str(dest)
+                if current:
                     self.state.save(track)  # it was kept as skipped: put the row back as it was
-                except KeyError:
+                else:
                     self.state.add_track(track)
                 back += 1
             result = {"restored": back}
+            if already:
+                result["already_in_library"] = already
+            if missing:
+                result["not_in_the_trash"] = missing
         log["undone"] = now()
         path.write_text(json.dumps(log, ensure_ascii=False, default=str), encoding="utf-8")
         return result
