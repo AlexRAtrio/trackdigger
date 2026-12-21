@@ -43,6 +43,7 @@ BROWSERS = ["", "chrome", "firefox", "safari", "edge", "brave", "chromium", "ope
 
 REFILE_VERSION = 2  # bump to re-file the library once more after an update
 MIX_RECHECK_VERSION = 1  # bump to look again at mixes cut only at silences
+SMALL_FIX_VERSION = 1  # bump to have Claude re-check one-song artists once more
 
 
 def create_app(
@@ -631,6 +632,22 @@ def create_app(
             threading.Thread(target=_safe_tidy, args=(e, job), daemon=True).start()
         return templates.TemplateResponse(request, "_job.html", {"job": e.job})
 
+    @app.post("/tidy/small", response_class=HTMLResponse)
+    def tidy_small(request: Request):
+        e = eng()
+        if not e.job.running:
+            job = e.job = Job(running=True)
+
+            def go() -> None:
+                try:
+                    e.fix_small_artists(job)
+                except RuntimeError as err:
+                    job.say(str(err))
+                    job.running = False
+
+            threading.Thread(target=go, daemon=True).start()
+        return templates.TemplateResponse(request, "_job.html", {"job": e.job})
+
     @app.post("/settings/key")
     def save_api_key(anthropic_key: str = Form(""), back: str = Form("/settings")):
         """Paste the Anthropic key in the app: it goes into the settings folder's .env."""
@@ -947,6 +964,18 @@ def _refile_once(engine: Engine) -> None:
         RECHECK["running"] = False
         print(f"Mix re-check stopped: {e}", flush=True)
     s = engine.settings
+    if s.small_fixed < SMALL_FIX_VERSION and engine.ai.configured:
+        time.sleep(10)  # let the app finish starting
+        job = Job(running=True)
+        engine.job = job
+        try:
+            engine.fix_small_artists(job)
+            s.small_fixed = SMALL_FIX_VERSION
+            s.library_refiled = REFILE_VERSION  # it re-files the library too
+            save_settings(s)
+        except RuntimeError as e:
+            job.running = False
+            print(f"Fix small artists skipped: {e}", flush=True)
     if s.library_refiled >= REFILE_VERSION:
         return
     time.sleep(10)  # let the app finish starting

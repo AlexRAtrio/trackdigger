@@ -197,6 +197,83 @@ class Engine:
             self._run_lock.release()
         return job
 
+    def fix_small_artists(self, job: Job | None = None) -> Job:
+        """Claude looks again at every filed song whose artist has only a few songs, or that
+        has no genre: it fixes clear naming mistakes (a title used as the artist, a track
+        number, a section name) and gives each a genre. Then the library is re-filed, so
+        artists with only a few songs go into their genre's mix. Every change is logged and can
+        be undone on the song's page."""
+        from .metadata.recs import GENRES
+        from .titles import normalize
+
+        if not self.ai.configured:
+            raise RuntimeError("No Anthropic API key: add it in Settings")
+        if not self._run_lock.acquire(blocking=False):
+            raise RuntimeError("A run is already in progress")
+        job = self.job = job or Job()
+        job.label, job.running, job.started_at = "Fix small artists", True, now()
+        try:
+            self.state.backup("before-fix-small", min_age=0)
+            limit = max(self.settings.small_artist_songs, 1)
+            counts = self._artist_counts()
+            artist_genres = self.state.artist_genres()
+            todo = [
+                t
+                for t in self.state.tracks(status="written")
+                if t.artist != tidy.VARIOUS
+                and (
+                    counts.get(normalize(t.artist or ""), 0) <= limit
+                    or not (t.genre or artist_genres.get(normalize(t.artist or "")))
+                )
+            ]
+            job.total, job.unit = len(todo), "songs"
+            changed: set[str] = set()
+            for i in range(0, len(todo), 20):
+                job.checkpoint()
+                batch = todo[i : i + 20]
+                rows = []
+                for t in batch:
+                    parent = self.state.get(t.video_id.split("~")[0]) if "~" in t.video_id else None
+                    video = parent.yt_title if parent else t.yt_title
+                    rows.append((video, t.yt_channel, t.artist, t.title))
+                try:
+                    answers = self._ai_names(rows)
+                except ai.AIError as e:
+                    job.say(f"  AI unavailable: {e}")
+                    break
+                for t, a in zip(batch, answers, strict=True):
+                    job.done += 1
+                    if not a:
+                        continue
+                    before = {"artist": t.artist, "title": t.title, "genre": t.genre}
+                    t.artist, t.title = a["artist"], a["title"]
+                    if not t.genre and a["genre"] in GENRES:
+                        t.genre = a["genre"]
+                    after = {"artist": t.artist, "title": t.title, "genre": t.genre}
+                    if after != before:
+                        why = a["reason"] or "Re-checked"
+                        self.state.add_ai_fix(t.video_id, before, after, why)
+                        self.state.save(t)
+                        changed.add(t.video_id)
+                        job.say(
+                            f"  {before['artist']} - {before['title']} -> "
+                            f"{t.artist} - {t.title} ({t.genre or 'no genre'})"
+                        )
+            job.say(f"Fixed {len(changed)} songs. Re-filing the library…")
+            moved = self.regroup(job, only=changed) if changed else 0  # new names in the tags
+            moved += self.regroup(job)  # and every song whose artist count changed
+            job.say(f"Done: {len(changed)} songs fixed, {moved} moved.")
+        except Stopped:
+            job.say("Stopped.")
+        except Exception as e:  # noqa: BLE001
+            log.debug("Fix small artists failed", exc_info=True)
+            job.say(f"Stopped: {e}")
+        finally:
+            job.running = False
+            job.finished_at = now()
+            self._run_lock.release()
+        return job
+
     def scan_genres(self, job: Job | None = None) -> Job:
         """Work out each artist's genre, so recommendations can be asked for by genre."""
         if not self._run_lock.acquire(blocking=False):

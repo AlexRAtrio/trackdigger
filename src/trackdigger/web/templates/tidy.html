@@ -11,6 +11,9 @@
     <form hx-post="/tidy/run" hx-target="#job" hx-swap="outerHTML">
       <button class="primary" {{ 'disabled' if job.running or not ai_ready }}>Look for clean-ups</button>
     </form>
+    <form hx-post="/tidy/small" hx-target="#job" hx-swap="outerHTML">
+      <button {{ 'disabled' if job.running or not ai_ready }} title="Claude fixes the names and genres of songs by artists with only a few songs (applied at once, each can be undone), then they move into their genre's mix">Fix one-song artists</button>
+    </form>
     <span class="muted">Model <code>{{ ai_model }}</code> ·
       {% if ai_ready %}<b class="conf high">key found</b> <span style="font-size:.8rem">({{ ai_source }})</span>
       {% else %}<b class="conf low">no API key</b>

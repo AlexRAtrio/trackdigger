@@ -40,6 +40,7 @@ class Settings:
     small_artist_songs: int = 3
     # Set after the library has been re-filed by an update's new folder rules.
     library_refiled: int = 0
+    small_fixed: int = 0  # one-song artists re-checked by Claude after an update
     mixes_rechecked: int = 0  # mixes cut only at silences, looked at again after an update
     # Videos at least this long are treated as mixes to split (you approve every cut).
     mix_min_minutes: float = 20.0

@@ -324,3 +324,52 @@ def test_file_all_names_and_files_every_song_waiting_in_review(settings, engine)
     assert b.title == "Kimamani Reflection (New Version)" and b.status == "written"
     assert engine.state.ai_fixes("rrrrrrrrrr1")  # can be undone on the song's page
     assert engine.state.tracks(status="review") == []
+
+
+def test_fix_small_artists_swaps_names_sets_genres_and_files_them_in_genre_mixes(engine, filed):
+    import json as _json
+
+    t = filed[0]
+    engine.update(t.video_id, fields={"artist": "Billie Jean", "title": "Michael Jackson"})
+    t = engine.state.get(t.video_id)
+
+    def handler(request):
+        prompt = _json.loads(request.content)["messages"][0]["content"]
+        lines = [x for x in prompt.splitlines() if " | " in x and x.split(" | ")[0].isdigit()]
+        songs = []
+        for line in lines:
+            n = int(line.split(" | ")[0])
+            if "Billie Jean" in line:
+                songs.append(
+                    {
+                        "n": n,
+                        "artist": "Michael Jackson",
+                        "title": "Billie Jean",
+                        "genre": "Pop",
+                        "sure": True,
+                        "reason": "swapped",
+                    }
+                )
+            else:
+                cols = line.split(" | ")
+                songs.append(
+                    {
+                        "n": n,
+                        "artist": cols[3] or "X",
+                        "title": cols[4] or "Y",
+                        "genre": "Rock",
+                        "sure": True,
+                        "reason": "ok",
+                    }
+                )
+        body = {"type": "tool_use", "name": "check_songs", "input": {"songs": songs}}
+        return httpx.Response(200, json={"content": [body]})
+
+    engine.ai = ai.AIClient(key="k", client=fake_client(handler))
+    job = engine.fix_small_artists()
+    assert not job.running
+    t = engine.state.get(t.video_id)
+    assert (t.artist, t.title, t.genre) == ("Michael Jackson", "Billie Jean", "Pop")
+    assert t.album == "Pop Mix" and t.album_artist == "Various Artists"
+    assert Path(t.output_path).parent.name == "Pop Mix"
+    assert engine.state.ai_fixes(t.video_id)
