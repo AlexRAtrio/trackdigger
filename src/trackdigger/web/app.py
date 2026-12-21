@@ -278,6 +278,15 @@ def create_app(
             return RedirectResponse(f"/mix/{video_id}?error={quote(str(err))}", status_code=303)
         return RedirectResponse(f"/mix/{video_id}", status_code=303)
 
+    @app.post("/mix/{video_id}/unsplit")
+    def mix_unsplit(video_id: str):
+        """Undo a split: the parts go to the trash, the recording is kept as one song."""
+        e = eng()
+        if e.job.running:
+            raise HTTPException(409, "Wait for the current run to finish")
+        t = e.unsplit_mix(video_id)
+        return RedirectResponse(f"/track/{t.video_id}", status_code=303)
+
     @app.post("/mix/{video_id}/keep")
     def mix_keep(video_id: str):
         e = eng()

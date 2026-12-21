@@ -986,6 +986,30 @@ class Engine:
         job.say(f"Split {mix.yt_title} into {len(made)} songs")
         return made
 
+    def unsplit_mix(self, video_id: str) -> Track:
+        """Undo a split: the parts' files go to the trash folder (.trackdigger/trash), the parts
+        are forgotten, and the whole recording is filed as one song."""
+        self.state.backup("before-unsplit", min_age=0)
+        trash = self.library / ".trackdigger" / "trash" / f"unsplit-{video_id}"
+        prefix = f"{video_id}~"
+        for t in self.state.tracks():
+            if not t.video_id.startswith(prefix):
+                continue
+            out = Path(t.output_path) if t.output_path else None
+            if out and out.exists():
+                try:
+                    dest = trash / out.relative_to(self.library)
+                except ValueError:
+                    dest = trash / out.name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(out, dest)
+                _prune_empty(out.parent, self.library)
+            self.state.delete_track(t.video_id)
+        track = self.keep_mix_whole(video_id)
+        if track.status == "approved":
+            track = self.write(track)
+        return track
+
     def keep_mix_whole(self, video_id: str) -> Track:
         """Not a mix after all: treat it as one song."""
         self.state.set_mix_status(video_id, "dismissed")

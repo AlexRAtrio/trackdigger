@@ -3,6 +3,9 @@
 {% block content %}
 <p>{% if t.status == "written" %}<a href="/library">← Library</a>{% else %}<a href="/review">← Review</a>{% endif %}</p>
 <h1>{{ t.yt_title }}</h1>
+{% if t.segment and '~' in t.video_id %}
+<form method="post" action="/mix/{{ t.video_id.split('~')[0] }}/unsplit" onsubmit="return confirm('Undo the split of this mix? Its songs go to the trash folder and the whole recording is kept as one song.')" style="margin:.3rem 0 1rem"><button class="small" title="The cut points were wrong">Undo the split of this mix</button></form>
+{% endif %}
 <p class="muted">
   {% if t.origin == "import" %}Imported from <code>{{ t.source_path }}</code>{% else %}<a href="{{ t.url }}" target="_blank" rel="noopener">YouTube</a> · {{ t.yt_channel or "" }}{% endif %} · {{ t.duration|mmss }} ·
   status <b>{{ t.status }}</b> ·

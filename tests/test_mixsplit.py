@@ -398,3 +398,15 @@ def test_file_all_leaves_a_mix_cut_at_fans_comments(mix_engine):
     e.file_all()
     assert e.state.get("mixvid00001").status == "mix"
     assert e.state.get_mix("mixvid00001")["status"] == "review"
+
+
+def test_undoing_a_split_trashes_the_parts_and_keeps_the_recording_whole(mix_engine):
+    e = mix_engine
+    made = e.split_mix("mixvid00001", e.state.get_mix("mixvid00001")["parts"])
+    files = [Path(t.output_path) for t in made if t.output_path]
+    assert files and all(f.exists() for f in files)
+    whole = e.unsplit_mix("mixvid00001")
+    assert whole.video_id == "mixvid00001" and whole.status in {"written", "review"}
+    assert not any(f.exists() for f in files)
+    assert list((e.library / ".trackdigger" / "trash" / "unsplit-mixvid00001").rglob("*.mp3"))
+    assert not [t for t in e.state.tracks() if t.video_id.startswith("mixvid00001~")]
