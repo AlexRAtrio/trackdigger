@@ -345,7 +345,15 @@ def run(app_program: str | None = None) -> int:
             )
             remember(os.getpid(), self.proc.pid)
 
+        def close_dialog(self) -> None:
+            """A pop-up that is still open belongs to this process: close it before restarting
+            or quitting, or its buttons would do nothing."""
+            proc = getattr(self, "dialog_proc", None)
+            if proc is not None and proc.poll() is None:
+                proc.terminate()
+
         def stop_server(self) -> None:
+            self.close_dialog()
             if self.proc and self.proc.poll() is None:
                 self.proc.terminate()  # same as Ctrl+C: turns the Funnel off too
                 try:
@@ -535,9 +543,19 @@ def run(app_program: str | None = None) -> int:
                 f'buttons {{{buttons}}} default button "{esc(labels[0][1])}" '
                 "giving up after 900"
             )
-            out = subprocess.run(
-                ["osascript", "-e", script], capture_output=True, text=True, timeout=1000
-            ).stdout
+            self.dialog_proc = subprocess.Popen(
+                ["osascript", "-e", script],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+            )
+            try:
+                out = self.dialog_proc.communicate(timeout=1000)[0]
+            except subprocess.TimeoutExpired:
+                self.dialog_proc.kill()
+                out = ""
+            if self.dialog_proc.returncode not in (0, None):
+                return  # closed by an update or quit, or cancelled: ask again later
             choice = "later"
             for value, label in labels:
                 if f"button returned:{label}" in out:

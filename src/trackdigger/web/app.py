@@ -637,8 +637,9 @@ def create_app(
 
     def _other_groups() -> list[dict]:
         groups: dict[str, list] = {}
-        for t in eng().state.tracks(status="written"):
-            if (t.genre or "Other") == "Other" and t.artist != tidy.VARIOUS:
+        e = eng()
+        for t in e.state.tracks(status="written"):
+            if (e._genre(t) or "Other") == "Other" and t.artist != tidy.VARIOUS:
                 groups.setdefault(t.artist or "Unknown Artist", []).append(t)
         return sorted(
             (
@@ -677,7 +678,7 @@ def create_app(
         for t in e.state.tracks(status="written"):
             name = t.artist or "Unknown Artist"
             genre = todo.get(name)
-            if genre in GENRES and (t.genre or "Other") == "Other":
+            if genre in GENRES and (e._genre(t) or "Other") == "Other":
                 e.update(t.video_id, fields={"genre": genre})
                 done += 1
         for name, genre in todo.items():
