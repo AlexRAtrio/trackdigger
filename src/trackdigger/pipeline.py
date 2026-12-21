@@ -1357,9 +1357,15 @@ class Engine:
 
     # album grouping ---------------------------------------------------------------------
 
-    @staticmethod
-    def _is_single(t: Track) -> bool:
-        return t.release_type == "single" or library.canonical_album(t.album)[1] == "single"
+    @classmethod
+    def _is_single(cls, t: Track) -> bool:
+        if library.canonical_album(t.album)[1] == "single":
+            return True
+        if t.release_type != "single":
+            return False
+        # A song cut from a longer video can be known as a single elsewhere, but here it belongs
+        # to the concert it was cut from.
+        return not (t.segment and t.album and not cls._named_like_its_album(t))
 
     @staticmethod
     def _named_like_its_album(t: Track) -> bool:
@@ -1474,10 +1480,12 @@ class Engine:
             t.album, t.album_artist, t.release_type, t.track_no = mix, tidy.VARIOUS, "mix", None
             return True
         if t.pre_mix:
-            old = t.pre_mix
+            old, t.pre_mix = t.pre_mix, None
+            if t.album and t.album_artist != tidy.VARIOUS:
+                t.release_type = None  # you gave it a real album meanwhile: keep that
+                return True
             t.album, t.album_artist = old.get("album"), old.get("album_artist")
             t.release_type, t.track_no = old.get("release_type"), old.get("track_no")
-            t.pre_mix = None
             return True
         return False
 
@@ -1606,6 +1614,7 @@ class Engine:
         candidate: int | None = None,
     ) -> Track:
         track = self.state.get(video_id)
+        album = track.album
         if candidate is not None:
             self._apply_candidate(track, Candidate.from_dict(track.candidates[candidate]))
         for key, value in (fields or {}).items():
@@ -1621,6 +1630,8 @@ class Engine:
                 track.genre = value if value in GENRES else None
             elif key in {"year", "track_no"}:
                 setattr(track, key, int(value) if str(value or "").strip().isdigit() else None)
+        if candidate is None and track.album != album and track.release_type == "single":
+            track.release_type = None  # the lookup's "single" was about the album it had then
         if cuts is not None:
             track.cuts = audio.merge_cuts(cuts, track.duration)
         if fields or candidate is not None:

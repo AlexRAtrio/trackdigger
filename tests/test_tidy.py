@@ -548,3 +548,45 @@ def test_the_title_track_sits_in_its_album_but_a_lone_one_is_a_single(engine, fi
     engine.regroup()
     folders = {Path(engine.state.get(v).output_path).parent.name for v in (a.video_id, b.video_id)}
     assert folders == {"Tokyo Sniper"}
+
+
+def _as_single(engine, video_id, **values):
+    t = engine.state.get(video_id)
+    t.release_type = "single"
+    for k, v in values.items():
+        setattr(t, k, v)
+    engine.state.save(t)
+
+
+def test_a_single_joins_the_album_you_give_it(engine, filed):
+    ids = [t.video_id for t in filed[:2]]
+    for v in ids:
+        _as_single(engine, v)
+        engine.update(v, fields={"artist": "X", "album_artist": "X", "album": "Live in Rome"})
+    engine.regroup()
+    folders = {Path(engine.state.get(v).output_path).parent.name for v in ids}
+    assert len(folders) == 1 and folders.pop().startswith("Live in Rome")
+
+
+def test_a_part_of_a_split_concert_is_never_a_single(engine, filed):
+    ids = [t.video_id for t in filed[:2]]
+    values = {"artist": "X", "album_artist": "X", "album": "Live in Rome", "year": None}
+    _as_single(engine, ids[0], segment=[0.0, 10.0], **values)
+    _as_single(engine, ids[1], segment=[10.0, 20.0], **values)
+    engine.regroup()
+    folders = {Path(engine.state.get(v).output_path).parent.name for v in ids}
+    assert folders == {"Live in Rome"}
+
+
+def test_an_album_given_inside_a_genre_mix_is_kept_when_the_artist_grows(engine, filed, settings):
+    settings.small_artist_songs = 3
+    vid = filed[0].video_id
+    engine.update(vid, fields={"genre": "Jazz"})
+    engine.regroup()
+    assert engine.state.get(vid).pre_mix
+    engine.update(vid, fields={"album": "Tiny Desk", "album_artist": "X", "track_no": 2})
+    settings.small_artist_songs = 0
+    engine.regroup()
+    t = engine.state.get(vid)
+    assert (t.album, t.album_artist, t.track_no) == ("Tiny Desk", "X", 2)
+    assert t.pre_mix is None and t.release_type is None
