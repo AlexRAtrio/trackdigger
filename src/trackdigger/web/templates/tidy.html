@@ -20,6 +20,7 @@
         <span style="font-size:.8rem">Paste it below.</span>{% endif %}
     </span>
   </div>
+  <p class="muted" style="margin:.6rem 0 0"><a href="/genres/ask">Songs with an unclear genre: tell me which</a></p>
   <form method="post" action="/settings/key" class="row" style="margin-top:.6rem">
     <input type="hidden" name="back" value="/tidy">
     <input name="anthropic_key" type="password" autocomplete="off" placeholder="{{ 'Replace the Anthropic API key' if ai_ready else 'Paste your Anthropic API key (sk-ant-...)' }}" class="grow">

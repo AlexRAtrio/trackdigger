@@ -495,3 +495,21 @@ def test_every_nobody_is_one_unknown_artist_and_every_song_has_a_genre(engine, f
         song = engine.state.get(vid)
         assert song.artist == "Unknown Artist" and song.genre
         assert Path(song.output_path).exists() and "Unknown Artist" in Path(song.output_path).parts
+
+
+def test_genre_questions_page_sets_genres_and_files_songs(engine, filed, settings):
+    from fastapi.testclient import TestClient
+
+    from trackdigger.web.app import create_app
+
+    t = filed[0]
+    song = engine.state.get(t.video_id)
+    song.genre = "Other"
+    engine.state.save(song)
+    client = TestClient(create_app(settings, engine=engine))
+    page = client.get("/genres/ask").text
+    assert t.artist in page
+    r = client.post("/genres/ask", data={f"g:{t.artist}": "Jazz"}, follow_redirects=False)
+    assert r.status_code == 303
+    assert engine.state.get(t.video_id).genre == "Jazz"
+    assert t.artist not in client.get("/genres/ask").text

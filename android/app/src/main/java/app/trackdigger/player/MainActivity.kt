@@ -194,6 +194,8 @@ private fun Main(library: Library, player: PlayerConnection, onFolder: () -> Uni
     val reports = remember { Reports(context) }
     var adding by remember { mutableStateOf<List<PlaylistEntry>?>(null) }
     var naming by remember { mutableStateOf<List<PlaylistEntry>?>(null) }
+    val artistsListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val genresListState = androidx.compose.foundation.lazy.rememberLazyListState()
     var reporting by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var waiting by remember { mutableStateOf(reports.pending().size) }
@@ -232,6 +234,8 @@ private fun Main(library: Library, player: PlayerConnection, onFolder: () -> Uni
         addTo = { adding = it },
         openOwn = { stack.add(Route.Own(it)) },
         newPlaylist = { naming = emptyList() },
+        artistsList = artistsListState,
+        genresList = genresListState,
     )
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -335,6 +339,7 @@ private fun Main(library: Library, player: PlayerConnection, onFolder: () -> Uni
                 put("app", BuildConfig.VERSION_NAME)
                 put("phone", "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
                 if (song != null) put("song", song)
+                player.current?.mediaId?.let { put("song_id", it) }
             }
             reports.add(Report(text = text, context = ctx))
             waiting = reports.pending().size

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Genres · TrackDigger{% endblock %}
+{% block content %}
+<h1>Which genre?</h1>
+<p class="muted">These artists' songs have no clear genre yet ("Other"). Pick one for each artist you know; leave the rest alone. Songs move into their genre's mix when you press Save.</p>
+{% if request.query_params.get("done") %}<p class="notice">{{ request.query_params.get("done") }}</p>{% endif %}
+{% if not groups %}
+<p>Nothing to decide: every song has a genre.</p>
+{% else %}
+<form method="post" action="/genres/ask">
+  <table>
+    {% for g in groups %}
+    <tr>
+      <td><b>{{ g.artist }}</b><br><span class="muted" style="font-size:.8rem">{{ g.count }} song{{ 's' if g.count != 1 }} · {{ g.titles }}</span></td>
+      <td>
+        <select name="g:{{ g.artist }}">
+          <option value="">(not sure)</option>
+          {% for name in genres %}<option>{{ name }}</option>{% endfor %}
+        </select>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  <p><button class="primary">Save the genres I picked</button></p>
+</form>
+{% endif %}
+{% endblock %}

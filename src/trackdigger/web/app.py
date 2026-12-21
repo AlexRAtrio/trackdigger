@@ -635,6 +635,59 @@ def create_app(
             env_path=str(ai.config_env()),
         )
 
+    def _other_groups() -> list[dict]:
+        groups: dict[str, list] = {}
+        for t in eng().state.tracks(status="written"):
+            if (t.genre or "Other") == "Other" and t.artist != tidy.VARIOUS:
+                groups.setdefault(t.artist or "Unknown Artist", []).append(t)
+        return sorted(
+            (
+                {
+                    "artist": a,
+                    "count": len(ts),
+                    "titles": ", ".join((t.title or t.yt_title or "?") for t in ts[:3]),
+                }
+                for a, ts in groups.items()
+            ),
+            key=lambda g: (-g["count"], g["artist"].lower()),
+        )
+
+    @app.get("/genres/ask", response_class=HTMLResponse)
+    def genres_ask(request: Request):
+        from ..metadata.recs import GENRES
+
+        return page(
+            request,
+            "genres_ask.html",
+            groups=_other_groups(),
+            genres=[g for g in GENRES if g != "Other"],
+        )
+
+    @app.post("/genres/ask")
+    async def genres_answer(request: Request):
+        form = await request.form(max_fields=100_000)
+        e = eng()
+        todo = {k[2:]: v for k, v in form.items() if k.startswith("g:") and v}
+        if not todo or e.job.running:
+            return RedirectResponse("/genres/ask", status_code=303)
+        from ..metadata.recs import GENRES
+
+        e.state.backup("before-genres", min_age=60)
+        done = 0
+        for t in e.state.tracks(status="written"):
+            name = t.artist or "Unknown Artist"
+            genre = todo.get(name)
+            if genre in GENRES and (t.genre or "Other") == "Other":
+                e.update(t.video_id, fields={"genre": genre})
+                done += 1
+        for name, genre in todo.items():
+            if genre in GENRES:
+                e.state.set_artist_genre(name, genre)
+        await run_in_threadpool(e.regroup, None)
+        return RedirectResponse(
+            f"/genres/ask?done={quote(f'{done} songs updated')}", status_code=303
+        )
+
     @app.post("/tidy/run", response_class=HTMLResponse)
     def tidy_run(request: Request):
         e = eng()

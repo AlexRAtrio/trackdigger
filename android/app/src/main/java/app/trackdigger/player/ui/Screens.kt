@@ -58,6 +58,9 @@ class Nav(
     val addTo: (List<PlaylistEntry>) -> Unit,
     val openOwn: (String) -> Unit,
     val newPlaylist: () -> Unit,
+    /** Kept by the main screen, so coming back from an artist lands where you were. */
+    val artistsList: androidx.compose.foundation.lazy.LazyListState,
+    val genresList: androidx.compose.foundation.lazy.LazyListState,
 )
 
 @Composable
@@ -83,7 +86,7 @@ fun SongList(
 
 @Composable
 fun ArtistsTab(nav: Nav) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding) {
+    LazyColumn(Modifier.fillMaxSize(), state = nav.artistsList, contentPadding = listPadding) {
         items(nav.library.artists, key = { it.name }) { a ->
             val first = a.allSongs.firstOrNull()
             ListRow(
@@ -125,7 +128,7 @@ fun AlbumGrid(nav: Nav, albums: List<Album>, header: @Composable () -> Unit = {}
 
 @Composable
 fun GenresTab(nav: Nav) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding) {
+    LazyColumn(Modifier.fillMaxSize(), state = nav.genresList, contentPadding = listPadding) {
         items(nav.library.genres, key = { it.first }) { (genre, songs) ->
             ListRow(genre, "${songs.size} songs", leading = {
                 val s = songs.first()
@@ -203,9 +206,18 @@ fun SearchTab(nav: Nav) {
 @Composable
 fun ArtistScreen(nav: Nav, name: String) {
     val a = nav.library.artist(name) ?: return
-    val queue = remember(a.name) { nav.library.fromArtist(a.name) }
-    val offset = a.albums.sumOf { it.songs.size }
-    SongList(nav, a.loose, playFrom = { i -> nav.play(queue, offset + i, false) }, header = {
+    var sortBy by remember(a.name) { mutableStateOf("name") }
+    val loose = remember(a.name, sortBy) {
+        when (sortBy) {
+            "duration" -> a.loose.sortedByDescending { it.duration ?: 0.0 }
+            "added" -> a.loose.sortedByDescending { it.added ?: "" }
+            else -> a.loose.sortedBy { it.title.lowercase() }
+        }
+    }
+    val albumSongs = remember(a.name) { a.albums.flatMap { it.songs } }
+    val queue = remember(a.name, sortBy) { albumSongs + loose }
+    val offset = albumSongs.size
+    SongList(nav, loose, playFrom = { i -> nav.play(queue, offset + i, false) }, header = {
         Column(Modifier.padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 Cover("artist:" + a.name, nav.library.artistImage(a.name), 200.dp, px = 600, round = true, label = a.name)
@@ -233,7 +245,16 @@ fun ArtistScreen(nav: Nav, name: String) {
                     }
                 }
             }
-            if (a.loose.isNotEmpty()) SectionTitle("Songs")
+            if (a.loose.isNotEmpty()) {
+                SectionTitle("Songs")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("name" to "Name", "duration" to "Longest", "added" to "Newest").forEach { (k, label) ->
+                        androidx.compose.material3.FilterChip(
+                            selected = sortBy == k, onClick = { sortBy = k }, label = { Text(label) },
+                        )
+                    }
+                }
+            }
         }
     })
 }

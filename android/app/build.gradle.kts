@@ -13,8 +13,8 @@ android {
         applicationId = "app.trackdigger.player"
         minSdk = 31
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.3.3"
+        versionCode = 8
+        versionName = "0.3.4"
     }
 
     // Releases are signed with a fixed key so a new APK installs over the old one. The key

@@ -22,8 +22,8 @@ data class Song(
     val duration: Double? = null,
     val added: String? = null,
 ) {
-    val artistName: String get() = artist ?: "Unknown artist"
-    val group: String get() = albumArtist ?: artist ?: "Unknown artist"
+    val artistName: String get() = artist ?: "Unknown Artist"
+    val group: String get() = albumArtist ?: artist ?: "Unknown Artist"
 }
 
 @Serializable
