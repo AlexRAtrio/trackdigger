@@ -397,7 +397,8 @@ def create_app(
             raise HTTPException(404)
         b = fix["before"]
         fields = {"artist": b.get("artist") or "", "title": b.get("title") or ""}
-        fields["genre"] = b.get("genre") or ""
+        if "genre" in b:  # a renamed mix part has no genre change to undo
+            fields["genre"] = b.get("genre") or ""
         t = e.update(video_id, fields=fields)
         e.state.undo_ai_fix(fix_id)
         if t.status == "written":

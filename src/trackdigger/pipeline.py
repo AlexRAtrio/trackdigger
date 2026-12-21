@@ -303,13 +303,28 @@ class Engine:
         mix = self.state.get(m["video_id"])
         parts = [dict(p) for p in m["parts"]]
         named = [p for p in parts if p.get("title")]
+        changes = []
         if named:
             rows = [(mix.yt_title, mix.yt_channel, p.get("artist"), p["title"]) for p in named]
-            for p, s in zip(named, self._ai_names(rows), strict=True):
-                if s:
+            try:
+                answers = self._ai_names(rows)
+            except ai.AIError as e:
+                job.say(f"  Left in Review (AI unavailable): {mix.yt_title}: {e}")
+                return
+            for p, s in zip(named, answers, strict=True):
+                if s and (s["artist"], s["title"]) != (p.get("artist"), p["title"]):
+                    before = {"artist": p.get("artist"), "title": p["title"]}
                     p["artist"], p["title"] = s["artist"], s["title"]
+                    changes.append((p, before, s["reason"]))
         job.say(f"Splitting {mix.yt_title} into {len(parts)} songs")
-        self.split_mix(m["video_id"], parts, job)
+        made = self.split_mix(m["video_id"], parts, job)
+        # log the renamed parts, so each can be undone on its song's page
+        by_start = {round(t.segment[0], 2): t for t in made if t.segment}
+        for p, before, reason in changes:
+            t = by_start.get(round(p["start"], 2))
+            if t:
+                after = {"artist": p["artist"], "title": p["title"]}
+                self.state.add_ai_fix(t.video_id, before, after, reason or "Named from Review")
 
     def _file_songs(self, songs: list[Track], job: Job) -> None:
         rows = []
