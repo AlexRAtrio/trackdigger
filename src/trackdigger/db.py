@@ -249,6 +249,16 @@ class Track:
     updated_at: str = field(default_factory=now)
 
     @property
+    def length(self) -> float | None:
+        """Seconds of the filed song: its part of a mix, without what was trimmed."""
+        total = self.duration
+        if self.segment:
+            total = max(0.0, self.segment[1] - self.segment[0])
+        if not total:
+            return total
+        return max(0.0, total - sum(min(b, total) - min(a, total) for a, b in self.cuts))
+
+    @property
     def url(self) -> str:
         return f"https://www.youtube.com/watch?v={self.video_id}"
 

@@ -36,6 +36,13 @@ def test_index_lists_written_songs_and_playlists_and_only_rewrites_on_change(eng
     data = json.loads(path.read_text(encoding="utf-8"))
     assert {s["id"]: s["genre"] for s in data["songs"]}[t.video_id] == "Jazz"
 
+    # a trimmed song is as long as what is left of it
+    t.duration, t.cuts = 208.0, [[0.0, 15.0], [200.0, 210.0]]
+    engine.state.save(t)
+    assert keeper.check() is True
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert {s["id"]: s["duration"] for s in data["songs"]}[t.video_id] == 185.0
+
 
 def test_artist_pictures_only_for_matching_names_and_listed_in_the_index(engine, settings):
     from trackdigger import artistpics

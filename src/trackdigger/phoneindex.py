@@ -41,9 +41,6 @@ def build(engine: Engine, report_url: str | None = None) -> dict:
             continue  # outside the library folder: the phone can't see it
         if rel.parts and rel.parts[0] == ".trackdigger":
             continue
-        duration = t.duration
-        if t.segment:
-            duration = max(0.0, t.segment[1] - t.segment[0])
         # an album with only one of its songs here is no album on the phone either: the song
         # sits with the artist's other loose songs, as it does in the folders on the computer
         own_folder = engine._placement(t, groups)[0]
@@ -62,7 +59,7 @@ def build(engine: Engine, report_url: str | None = None) -> dict:
                 "year": t.year,
                 "track": t.track_no,
                 "genre": t.genre or genres.get(normalize(t.artist)) or "Other",  # always a genre
-                "duration": round(duration, 1) if duration else None,
+                "duration": round(t.length, 1) if t.length else None,
                 "added": t.added_at,
             }
         )

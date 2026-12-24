@@ -53,7 +53,7 @@
             data-title="{{ t.title or '' }}" data-artist="{{ listed_as[t.video_id] }}"
             data-track-artist="{{ t.artist or '' }}" data-album="{{ t.album or 'Singles' }}"
             data-year="{{ t.year or '' }}" data-no="{{ t.track_no or '' }}"
-            data-length="{{ (t.duration or 0)|int }}" data-added="{{ t.added_at }}" data-genre="{{ genre_of.get(t.video_id, '') or '-' }}" data-genre-sort="{{ genre_of.get(t.video_id, '') }}">
+            data-length="{{ (t.length or 0)|int }}" data-added="{{ t.added_at }}" data-genre="{{ genre_of.get(t.video_id, '') or '-' }}" data-genre-sort="{{ genre_of.get(t.video_id, '') }}">
           <td><button class="play small" title="Play">▶</button></td>
           <td class="title"><a href="/track/{{ t.video_id }}">{{ t.title }}</a>{% if t.album_artist and t.artist and t.artist != t.album_artist %} <span class="muted">· {{ t.artist }}</span>{% endif %}</td>
           <td class="clip"><a href="#" class="to-artist">{{ listed_as[t.video_id] }}</a></td>
@@ -61,7 +61,7 @@
           <td class="clip"><a href="#" class="to-genre">{{ genre_of.get(t.video_id) or "—" }}</a></td>
           <td class="num muted">{{ t.year or "" }}</td>
           <td class="num muted">{{ t.track_no or "" }}</td>
-          <td class="num muted">{{ t.duration|mmss if t.duration else "" }}</td>
+          <td class="num muted">{{ t.length|mmss if t.length else "" }}</td>
           <td class="muted">{{ t.added_at[:10] }}</td>
           <td><a class="small" href="/track/{{ t.video_id }}" title="Fix the name, album, cover or trim, then re-write the file">Edit</a></td>
         </tr>
