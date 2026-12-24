@@ -23,7 +23,19 @@ data class Song(
     val added: String? = null,
 ) {
     val artistName: String get() = artist ?: "Unknown Artist"
-    val group: String get() = albumArtist ?: artist ?: "Unknown Artist"
+    /** The artist it is listed under. */
+    val group: String get() = listed(albumArtist ?: artist)
+}
+
+/**
+ * Mixes, compilations and songs by nobody known are one entry in the list of artists, always on
+ * top. (The Library page on the computer does the same.)
+ */
+const val VARIOUS = "_Various Artists"
+
+private fun listed(name: String?): String = when (name?.trim()?.lowercase()) {
+    null, "", "various artists", "unknown artist" -> VARIOUS
+    else -> name.orEmpty()
 }
 
 @Serializable
@@ -65,7 +77,7 @@ class Library(val index: LibraryIndex, private val tree: Uri) {
                 .sortedWith(compareBy({ it.year ?: 9999 }, { it.name.lowercase() }))
             ArtistEntry(name, albums, s.filter { it.album == null }.sortedBy { it.title.lowercase() })
         }
-        .sortedBy { it.name.lowercase() }
+        .sortedWith(compareBy({ it.name != VARIOUS }, { it.name.lowercase() }))
 
     val genres: List<Pair<String, List<Song>>> = songs.groupBy { it.genre ?: "Other" }
         .toList()
@@ -74,8 +86,13 @@ class Library(val index: LibraryIndex, private val tree: Uri) {
     val playlists: List<Pair<IndexPlaylist, List<Song>>> =
         index.playlists.map { p -> p to p.songs.mapNotNull { byId[it] } }
 
-    fun artist(name: String): ArtistEntry? = artists.firstOrNull { it.name == name }
-    fun album(key: String): Album? = albums.firstOrNull { it.key == key }
+    fun artist(name: String): ArtistEntry? = listed(name).let { n -> artists.firstOrNull { it.name == n } }
+
+    /** Playlists made before may still say "Various Artists". */
+    fun album(key: String): Album? {
+        val k = listed(key.substringBefore('\u0000')) + "\u0000" + key.substringAfter('\u0000')
+        return albums.firstOrNull { it.key == k }
+    }
 
     fun search(query: String, limit: Int = 200): List<Song> {
         val words = query.lowercase().split(' ').filter { it.isNotBlank() }

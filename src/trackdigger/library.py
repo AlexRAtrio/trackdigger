@@ -56,6 +56,22 @@ def clean_artist(name: str | None) -> str | None:
     return UNKNOWN_ARTIST if is_unknown_artist(name) else name
 
 
+# Mixes, compilations and songs by nobody known are one entry in lists of artists, always on top.
+VARIOUS_LISTED = "_Various Artists"
+
+
+def listed_artist(artist: str | None, album_artist: str | None) -> str:
+    """The name a song is listed under in the sidebar. (The phone app does the same.)"""
+    name = album_artist or artist
+    if is_unknown_artist(name) or name.strip().lower() == "various artists":
+        return VARIOUS_LISTED
+    return name
+
+
+def artist_order(name: str) -> tuple[bool, str]:
+    return name != VARIOUS_LISTED, name.lower()
+
+
 _WINDOWS_RESERVED = {
     "CON",
     "PRN",

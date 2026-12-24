@@ -184,7 +184,7 @@ def test_genre_per_song_filter_and_various_artists_albums(client, engine, backen
     tt.album_artist, tt.album, tt.release_type = "Various Artists", "Jazz Mix", "mix"
     engine.state.save(tt)
     page = client.get("/library").text
-    assert 'class="sub" data-artist="Various Artists" data-album="Jazz Mix"' in page
+    assert 'class="sub" data-artist="_Various Artists" data-album="Jazz Mix"' in page
 
 
 def test_recommendations_page_reloads_itself_while_signing_in(client, engine):

@@ -139,6 +139,24 @@ class CarryOnTest {
         assertNull(library.after(null, "gone"))
     }
 
+    @Test fun variousAndUnknownArtistsAreOneEntryOnTop() {
+        val mixed = Library(
+            LibraryIndex(
+                songs = listOf(
+                    song("1", "10cc"), song("2", "Abba"), song("3", "Unknown Artist"),
+                    song("4", "Beck", "Rock Mix").copy(albumArtist = "Various Artists"),
+                ),
+            ),
+            Uri.parse("content://com.android.externalstorage.documents/tree/primary%3AMusic"),
+        )
+        assertEquals(listOf("_Various Artists", "10cc", "Abba"), mixed.artists.map { it.name })
+        assertEquals(listOf("4", "3"), mixed.artists.first().allSongs.map { it.id })
+        // playlists made with the old names still find their songs
+        assertEquals("Rock Mix", mixed.album("Various Artists\u0000Rock Mix")?.name)
+        assertEquals("_Various Artists", mixed.artist("Unknown Artist")?.name)
+        assertEquals("Unknown Artist", mixed.byId["3"]?.artistName)
+    }
+
     @Test fun repeatStaysWithTheSameSongs() {
         player.repeatMode = Player.REPEAT_MODE_ALL
         play(listOf("a1", "a2"), "artist:Anna")

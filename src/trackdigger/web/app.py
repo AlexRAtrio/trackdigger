@@ -295,15 +295,13 @@ def create_app(
         e.keep_mix_whole(video_id)
         return RedirectResponse("/review", status_code=303)
 
-    VARIOUS = "Various Artists"
-
     @app.get("/library", response_class=HTMLResponse)
     def library_view(request: Request):
         e = eng()
         tracks = sorted(
             e.state.tracks(status="written"),
             key=lambda t: (
-                (t.album_artist or t.artist or "").lower(),
+                library.artist_order(library.listed_artist(t.artist, t.album_artist)),
                 t.album or "",
                 t.track_no or 0,
                 t.title or "",
@@ -315,6 +313,7 @@ def create_app(
         by_artist = e.state.artist_genres()
         genre_of: dict[str, str] = {}
         genre_counts: dict[str, int] = {}
+        listed_as: dict[str, str] = {}
         artists: dict[str, int] = {}
         albums: dict[tuple[str, str], dict] = {}
         for t in tracks:
@@ -322,7 +321,7 @@ def create_app(
             genre_of[t.video_id] = g
             if g:
                 genre_counts[g] = genre_counts.get(g, 0) + 1
-            name = t.album_artist or t.artist or "?"
+            name = listed_as[t.video_id] = library.listed_artist(t.artist, t.album_artist)
             artists[name] = artists.get(name, 0) + 1
             a = albums.setdefault(
                 (name, t.album or "Singles"),
@@ -337,16 +336,24 @@ def create_app(
             "library.html",
             tracks=tracks,
             skipped=skipped,
-            artists=sorted(artists.items(), key=lambda kv: kv[0].lower()),
+            artists=sorted(artists.items(), key=lambda kv: library.artist_order(kv[0])),
+            listed_as=listed_as,
+            various_name=library.VARIOUS_LISTED,
             genre_of=genre_of,
             genres=[(g, genre_counts[g]) for g in GENRES if g in genre_counts],
             no_genre=len(tracks) - sum(genre_counts.values()),
             various=sorted(
-                (a["album"], a["count"]) for a in albums.values() if a["artist"] == VARIOUS
+                (a["album"], a["count"])
+                for a in albums.values()
+                if a["artist"] == library.VARIOUS_LISTED
             ),
             albums=sorted(
                 albums.values(),
-                key=lambda a: (a["artist"].lower(), a["album"] == "Singles", a["album"].lower()),
+                key=lambda a: (
+                    library.artist_order(a["artist"]),
+                    a["album"] == "Singles",
+                    a["album"].lower(),
+                ),
             ),
             q=request.query_params.get("q", ""),
         )

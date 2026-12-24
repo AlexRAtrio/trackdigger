@@ -26,8 +26,8 @@
     <a href="#" data-artist="" class="active">All <span class="muted">{{ tracks|length }}</span></a>
     {% for name, n in artists %}
     <a href="#" data-artist="{{ name }}">{{ name }} <span class="muted">{{ n }}</span></a>
-    {% if name == "Various Artists" %}{% for album, an in various %}
-    <a href="#" class="sub" data-artist="Various Artists" data-album="{{ album }}">{{ album }} <span class="muted">{{ an }}</span></a>
+    {% if name == various_name %}{% for album, an in various %}
+    <a href="#" class="sub" data-artist="{{ name }}" data-album="{{ album }}">{{ "No album" if album == "Singles" else album }} <span class="muted">{{ an }}</span></a>
     {% endfor %}{% endif %}
     {% endfor %}
   </aside>
@@ -50,13 +50,13 @@
         <tbody>
         {% for t in tracks %}
         <tr data-id="{{ t.video_id }}"
-            data-title="{{ t.title or '' }}" data-artist="{{ t.album_artist or t.artist or '' }}"
+            data-title="{{ t.title or '' }}" data-artist="{{ listed_as[t.video_id] }}"
             data-track-artist="{{ t.artist or '' }}" data-album="{{ t.album or 'Singles' }}"
             data-year="{{ t.year or '' }}" data-no="{{ t.track_no or '' }}"
             data-length="{{ (t.duration or 0)|int }}" data-added="{{ t.added_at }}" data-genre="{{ genre_of.get(t.video_id, '') or '-' }}" data-genre-sort="{{ genre_of.get(t.video_id, '') }}">
           <td><button class="play small" title="Play">▶</button></td>
           <td class="title"><a href="/track/{{ t.video_id }}">{{ t.title }}</a>{% if t.album_artist and t.artist and t.artist != t.album_artist %} <span class="muted">· {{ t.artist }}</span>{% endif %}</td>
-          <td class="clip"><a href="#" class="to-artist">{{ t.album_artist or t.artist or "?" }}</a></td>
+          <td class="clip"><a href="#" class="to-artist">{{ listed_as[t.video_id] }}</a></td>
           <td class="clip"><a href="#" class="to-album">{{ t.album or "—" }}</a></td>
           <td class="clip"><a href="#" class="to-genre">{{ genre_of.get(t.video_id) or "—" }}</a></td>
           <td class="num muted">{{ t.year or "" }}</td>

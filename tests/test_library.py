@@ -117,3 +117,17 @@ def test_every_unknown_artist_is_one_artist_and_the_phone_always_has_a_genre(tmp
     a = track_path(tmp_path, artist="<UNKNOWN>", title="X", album=None, year=None, track_no=None)
     b = track_path(tmp_path, artist="Unknown", title="Y", album=None, year=None, track_no=None)
     assert a.parent == b.parent == tmp_path / UNKNOWN_ARTIST
+
+
+def test_various_and_unknown_artists_are_one_entry_on_top():
+    from trackdigger import library
+
+    songs = [
+        ("10cc", None),
+        ("Beck", "Various Artists"),
+        ("Unknown Artist", None),
+        (None, None),
+        ("Abba", "Abba"),
+    ]
+    names = {library.listed_artist(a, b) for a, b in songs}
+    assert sorted(names, key=library.artist_order) == ["_Various Artists", "10cc", "Abba"]
