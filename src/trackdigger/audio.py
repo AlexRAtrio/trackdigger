@@ -42,12 +42,13 @@ def duration(path: Path) -> float:
 
 
 _ASF = bytes.fromhex("3026b2758e66cf11")  # WMA
+_WEBM = bytes.fromhex("1a45dfa3")  # also Matroska: Opus sound saved from YouTube
 
 
 def is_mp3(path: Path) -> bool:
-    """False when the file is really another format (AAC, M4A, WAV, WMA...), whatever its name
-    says: old collections hold M4A songs called .mp3, and ID3 tags in front of those make them
-    unplayable. A file that can't be recognised counts as an MP3."""
+    """False when the file is really another format (Opus, AAC, M4A, WAV...), whatever its name
+    says: old collections hold YouTube sound called .mp3, and ID3 tags in front of those make
+    them unplayable. A file that can't be recognised counts as an MP3."""
     with path.open("rb") as f:
         head = f.read(10)
         if head[:3] == b"ID3" and len(head) == 10:  # skip the tag, the sound starts behind it
@@ -57,7 +58,7 @@ def is_mp3(path: Path) -> bool:
             f.seek(0)
         start = f.read(4096).lstrip(b"\0")
     # "ftyp" is the second word of an M4A; its first (the size) may have lost its zero bytes
-    if b"ftyp" in start[:8] or start[:4] in (b"RIFF", b"OggS", b"fLaC") or start[:8] == _ASF:
+    if b"ftyp" in start[:8] or start[:4] in (b"RIFF", b"OggS", b"fLaC", _WEBM) or start[:8] == _ASF:
         return False
     aac = len(start) > 1 and start[0] == 0xFF and start[1] & 0xF6 == 0xF0
     return not aac

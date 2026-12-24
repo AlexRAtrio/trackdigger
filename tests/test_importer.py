@@ -125,6 +125,7 @@ def test_a_song_that_is_only_called_mp3_is_converted(engine, tmp_path):
         "Butterfly": ("aac", "ipod"),
         "Better Than": ("aac", "adts"),
         "Weak": ("pcm_s16le", "wav"),
+        "Circling": ("libopus", "webm"),
     }
     for title, (codec, fmt) in codecs.items():
         subprocess.run(
@@ -137,7 +138,7 @@ def test_a_song_that_is_only_called_mp3_is_converted(engine, tmp_path):
     assert audio.is_mp3(real)
     engine.import_folder(tmp_path / "old")
     written = engine.state.tracks(status="written")
-    assert len(written) == 4
+    assert len(written) == 5
     for t in written:
         out = Path(t.output_path)
         assert audio.is_mp3(out)
