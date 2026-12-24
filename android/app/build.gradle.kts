@@ -13,8 +13,8 @@ android {
         applicationId = "app.trackdigger.player"
         minSdk = 31
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.3.5"
+        versionCode = 10
+        versionName = "0.3.6"
     }
 
     // Releases are signed with a fixed key so a new APK installs over the old one. The key
@@ -81,5 +81,7 @@ dependencies {
     testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.15.1")
+    testImplementation("androidx.media3:media3-test-utils:$media3")
+    testImplementation("androidx.media3:media3-test-utils-robolectric:$media3")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

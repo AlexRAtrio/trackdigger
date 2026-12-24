@@ -236,7 +236,7 @@ internal fun Main(library: Library, player: PlayerConnection, onFolder: () -> Un
 
     val nav = Nav(
         library = library,
-        play = { songs, start, shuffled -> player.play(library, songs, start, shuffled) },
+        play = { songs, start, shuffled, from -> player.play(library, songs, start, shuffled, from) },
         actions = SongActions(
             playNext = { player.playNext(library, listOf(it)) },
             addToQueue = { player.addToQueue(library, listOf(it)) },

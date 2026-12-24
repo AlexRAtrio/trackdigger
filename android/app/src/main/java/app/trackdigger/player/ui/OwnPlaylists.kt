@@ -57,7 +57,7 @@ fun OwnPlaylistScreen(nav: Nav, id: String, onDeleted: () -> Unit) {
                     }
                 }
                 Text("${p.entries.size} steps · ${songs.size} songs", style = MaterialTheme.typography.bodySmall)
-                PlayShuffle({ nav.play(songs, 0, false) }, { nav.play(songs, 0, true) })
+                PlayShuffle({ nav.play(songs, 0, false, "own:$id") }, { nav.play(songs, 0, true, "own:$id") })
                 Text(
                     "Plays the steps in this order. Add songs, albums, artists or genres from anywhere with long-press or the + button.",
                     style = MaterialTheme.typography.bodySmall,

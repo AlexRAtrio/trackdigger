@@ -47,7 +47,9 @@ import app.trackdigger.player.Song
 /** Everything a list screen needs to start music and move around. */
 class Nav(
     val library: Library,
-    val play: (List<Song>, Int, Boolean) -> Unit,
+    /** songs, which one first, shuffled?, and where they are from ("artist:Norah Jones"), so
+     *  that the player knows what comes after them (see Library.after). */
+    val play: (List<Song>, Int, Boolean, String?) -> Unit,
     val actions: SongActions,
     val openArtist: (String) -> Unit,
     val openAlbum: (String) -> Unit,
@@ -66,14 +68,16 @@ fun SongList(
     songs: List<Song>,
     header: @Composable () -> Unit = {},
     numbered: Boolean = false,
-    /** Play from song i with a longer queue (carry on into the next album or artist). */
+    /** What these songs are ("album:..."), for the player to carry on after them. */
+    from: String? = null,
+    /** Play from song i of a longer list than the one shown. */
     playFrom: ((Int) -> Unit)? = null,
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding) {
         item { header() }
         itemsIndexed(songs, key = { i, s -> "$i:${s.id}" }) { i, s ->
             SongRow(
-                nav.library, s, onClick = { if (playFrom != null) playFrom(i) else nav.play(songs, i, false) }, actions = nav.actions,
+                nav.library, s, onClick = { if (playFrom != null) playFrom(i) else nav.play(songs, i, false, from) }, actions = nav.actions,
                 showCover = !numbered, number = if (numbered) (s.track ?: (i + 1)) else null,
                 playing = s.id == nav.playingId,
             )
@@ -214,7 +218,7 @@ fun ArtistScreen(nav: Nav, name: String) {
     val albumSongs = remember(a.name) { a.albums.flatMap { it.songs } }
     val queue = remember(a.name, sortBy) { albumSongs + loose }
     val offset = albumSongs.size
-    SongList(nav, loose, playFrom = { i -> nav.play(queue, offset + i, false) }, header = {
+    SongList(nav, loose, playFrom = { i -> nav.play(queue, offset + i, false, "artist:$name") }, header = {
         Column(Modifier.padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 Cover("artist:" + a.name, nav.library.artistImage(a.name), 200.dp, px = 600, round = true, label = a.name)
@@ -223,7 +227,7 @@ fun ArtistScreen(nav: Nav, name: String) {
             Text(a.name, style = MaterialTheme.typography.headlineMedium)
             Text("${a.count} songs", style = MaterialTheme.typography.bodySmall)
             PlayShuffle(
-                { nav.play(queue, 0, false) }, { nav.play(a.allSongs, 0, true) },
+                { nav.play(queue, 0, false, "artist:$name") }, { nav.play(a.allSongs, 0, true, "artist:$name") },
                 { nav.addTo(listOf(PlaylistEntry("artist", a.name))) },
             )
             a.albums.forEach { al ->
@@ -259,8 +263,7 @@ fun ArtistScreen(nav: Nav, name: String) {
 @Composable
 fun AlbumScreen(nav: Nav, key: String) {
     val al = nav.library.album(key) ?: return
-    val queue = remember(al.key) { nav.library.fromAlbum(al.key) }
-    SongList(nav, al.songs, numbered = true, playFrom = { i -> nav.play(queue, i, false) }, header = {
+    SongList(nav, al.songs, numbered = true, from = "album:$key", header = {
         Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Cover(al.key, nav.library.uri(al.songs.first()), 240.dp, radius = 18.dp, px = 720)
             Spacer(Modifier.height(10.dp))
@@ -271,7 +274,7 @@ fun AlbumScreen(nav: Nav, key: String) {
                 modifier = Modifier.clickable { nav.openArtist(al.artist) },
             )
             PlayShuffle(
-                { nav.play(queue, 0, false) }, { nav.play(al.songs, 0, true) },
+                { nav.play(al.songs, 0, false, "album:$key") }, { nav.play(al.songs, 0, true, "album:$key") },
                 { nav.addTo(listOf(PlaylistEntry("album", al.key))) },
             )
         }
@@ -288,7 +291,7 @@ fun GenreScreen(nav: Nav, genre: String) {
                 Text(genre, style = MaterialTheme.typography.headlineMedium)
                 Text("${songs.size} songs · ${artists.size} artists", style = MaterialTheme.typography.bodySmall)
                 PlayShuffle(
-                    { nav.play(songs, 0, false) }, { nav.play(songs, 0, true) },
+                    { nav.play(songs, 0, false, "genre:$genre") }, { nav.play(songs, 0, true, "genre:$genre") },
                     { nav.addTo(listOf(PlaylistEntry("genre", genre))) },
                 )
             }
@@ -305,11 +308,11 @@ fun GenreScreen(nav: Nav, genre: String) {
 @Composable
 fun PlaylistScreen(nav: Nav, id: String) {
     val (p, songs) = nav.library.playlists.firstOrNull { it.first.id == id } ?: return
-    SongList(nav, songs, header = {
+    SongList(nav, songs, from = "playlist:$id", header = {
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text(p.title, style = MaterialTheme.typography.headlineMedium)
             Text("${songs.size} songs", style = MaterialTheme.typography.bodySmall)
-            PlayShuffle({ nav.play(songs, 0, false) }, { nav.play(songs, 0, true) })
+            PlayShuffle({ nav.play(songs, 0, false, "playlist:$id") }, { nav.play(songs, 0, true, "playlist:$id") })
         }
     })
 }

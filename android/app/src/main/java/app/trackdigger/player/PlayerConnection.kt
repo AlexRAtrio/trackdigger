@@ -66,11 +66,11 @@ class PlayerConnection(private val context: Context) {
         tick()
     }
 
-    fun play(library: Library, songs: List<Song>, start: Int = 0, shuffled: Boolean = false) {
+    fun play(library: Library, songs: List<Song>, start: Int = 0, shuffled: Boolean = false, from: String? = null) {
         val c = controller ?: return
         if (songs.isEmpty()) return
         val items = songs.map {
-            PlaybackService.item(it.id, library.uri(it), it.title, it.artistName, it.album, it.genre)
+            PlaybackService.item(it.id, library.uri(it), it.title, it.artistName, it.album, it.genre, from)
         }
         c.shuffleModeEnabled = shuffled
         val first = if (shuffled) items.indices.random() else start

@@ -117,19 +117,44 @@ class Library(val index: LibraryIndex, private val tree: Uri) {
         return search(query)
     }
 
-    /** This artist's songs, then every artist after it in the list, so playing carries on. */
-    fun fromArtist(name: String): List<Song> {
-        val i = artists.indexOfFirst { it.name == name }
-        return if (i < 0) emptyList() else artists.drop(i).flatMap { it.allSongs }
-    }
-
-    /** This album, the artist's later albums and songs, then the following artists. */
-    fun fromAlbum(key: String): List<Song> {
-        val al = album(key) ?: return emptyList()
-        val i = artists.indexOfFirst { it.name == al.artist }
-        if (i < 0) return al.songs
-        val rest = artists[i].allSongs.dropWhile { it.id != al.songs.first().id }
-        return rest + artists.drop(i + 1).flatMap { it.allSongs }
+    /**
+     * What plays when the songs of [from] have ended, with where those come from: the artist's
+     * next album, then their other songs, then the next artist; the next genre; the next
+     * playlist. After the last one it starts again at the first. Without a [from] (search
+     * results, a request by voice) it is the artist after [lastSong]'s.
+     */
+    fun after(from: String?, lastSong: String, own: List<OwnPlaylist> = emptyList()): Pair<String, List<Song>>? {
+        val kind = from?.substringBefore(':')
+        val ref = from?.substringAfter(':') ?: ""
+        fun <T> following(list: List<T>, kind: String, id: (T) -> String, songs: (T) -> List<Song>): Pair<String, List<Song>>? {
+            val i = list.indexOfFirst { id(it) == ref }
+            if (i < 0) return null
+            val next = (list.drop(i + 1) + list.take(i)).firstOrNull { songs(it).isNotEmpty() } ?: return null
+            return "$kind:${id(next)}" to songs(next)
+        }
+        fun nextArtist(name: String?): Pair<String, List<Song>>? {
+            val i = artists.indexOfFirst { it.name == name }
+            if (i < 0 || artists.size < 2) return null
+            val a = artists[(i + 1) % artists.size]
+            return "artist:${a.name}" to a.allSongs
+        }
+        val next = when (kind) {
+            "genre" -> following(genres, kind, { it.first }, { it.second })
+            "playlist" -> following(playlists, kind, { it.first.id }, { it.second })
+            "own" -> following(own, kind, { it.id }, { expand(it) })
+            "artist" -> nextArtist(ref)
+            "album" -> album(ref)?.let { al ->
+                val a = artist(al.artist)
+                val later = a?.albums?.let { it.getOrNull(it.indexOfFirst { x -> x.key == al.key } + 1) }
+                when {
+                    later != null -> "album:${later.key}" to later.songs
+                    a != null && a.loose.isNotEmpty() -> "artist:${a.name}" to a.loose
+                    else -> nextArtist(al.artist)
+                }
+            }
+            else -> null
+        }
+        return next ?: nextArtist(byId[lastSong]?.group)
     }
 
     /** A playlist of your own, as songs, in its order. */

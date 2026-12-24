@@ -83,6 +83,27 @@ class PlaybackService : MediaSessionService() {
             override fun onAudioSessionIdChanged(audioSessionId: Int) = setUpEqualizer(audioSessionId)
         })
         setUpEqualizer(player.audioSessionId)
+        player.addListener(
+            CarryOn(
+                player,
+                next = { from, last ->
+                    val lib = library()
+                    val (source, songs) = lib?.after(from, last, PlaylistStore(this).all) ?: (null to emptyList<Song>())
+                    songs.map { item(it.id, lib!!.uri(it), it.title, it.artistName, it.album, it.genre, source) }
+                },
+                find = { id ->
+                    library()?.let { lib ->
+                        lib.byId[id]?.let { item(id, lib.uri(it), it.title, it.artistName, it.album, it.genre) }
+                    }
+                },
+                background = { work ->
+                    if (!background.isShutdown) background.execute {
+                        val answer = work()
+                        handler.post { if (session != null) answer() }
+                    }
+                },
+            ),
+        )
         session = MediaSession.Builder(this, player).setCallback(Callback()).build()
         restoreQueue()
     }
@@ -219,6 +240,7 @@ class PlaybackService : MediaSessionService() {
         val title: String? = null,
         val artist: String? = null,
         val album: String? = null,
+        val from: String? = null,
     )
 
     @Serializable
@@ -231,6 +253,7 @@ class PlaybackService : MediaSessionService() {
             Saved(
                 it.mediaId, uri.toString(), it.mediaMetadata.title?.toString(),
                 it.mediaMetadata.artist?.toString(), it.mediaMetadata.albumTitle?.toString(),
+                CarryOn.source(it),
             )
         }
         val q = SavedQueue(items, player.currentMediaItemIndex, player.currentPosition)
@@ -246,7 +269,7 @@ class PlaybackService : MediaSessionService() {
         }
         if (q.items.isEmpty()) return
         val items = q.items.map {
-            item(it.id, android.net.Uri.parse(it.uri), it.title, it.artist, it.album)
+            item(it.id, android.net.Uri.parse(it.uri), it.title, it.artist, it.album, from = it.from)
         }
         player.setMediaItems(items, q.index.coerceIn(0, items.size - 1), q.position)
         player.prepare()
@@ -274,6 +297,7 @@ class PlaybackService : MediaSessionService() {
             artist: String?,
             album: String?,
             genre: String? = null,
+            from: String? = null,
         ) =
             MediaItem.Builder()
                 .setMediaId(id)
@@ -287,6 +311,7 @@ class PlaybackService : MediaSessionService() {
                         .setGenre(genre)
                         .setIsPlayable(true)
                         .setIsBrowsable(false)
+                        .setExtras(from?.let { Bundle().apply { putString(CarryOn.FROM, it) } })
                         .build(),
                 )
                 .build()
