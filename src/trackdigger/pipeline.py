@@ -1175,7 +1175,8 @@ class Engine:
             in_folder, track.album, track.year = self._placement(track)
             dest = self._dest(track, in_folder, track.album, track.year)
             dest = library.unique_path(dest, track.video_id)
-            if track.origin == "import" and src.suffix.lower() == ".mp3" and not track.cuts:
+            copy = track.origin == "import" and src.suffix.lower() == ".mp3" and not track.cuts
+            if copy and audio.is_mp3(src):
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 part = dest.with_name(dest.stem + ".part.mp3")
                 shutil.copy2(src, part)  # an MP3 is copied as it is, never re-encoded

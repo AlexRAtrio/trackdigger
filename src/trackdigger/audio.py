@@ -41,6 +41,28 @@ def duration(path: Path) -> float:
     return int(h) * 3600 + int(mnt) * 60 + float(s)
 
 
+_ASF = bytes.fromhex("3026b2758e66cf11")  # WMA
+
+
+def is_mp3(path: Path) -> bool:
+    """False when the file is really another format (AAC, M4A, WAV, WMA...), whatever its name
+    says: old collections hold M4A songs called .mp3, and ID3 tags in front of those make them
+    unplayable. A file that can't be recognised counts as an MP3."""
+    with path.open("rb") as f:
+        head = f.read(10)
+        if head[:3] == b"ID3" and len(head) == 10:  # skip the tag, the sound starts behind it
+            size = (head[6] << 21) | (head[7] << 14) | (head[8] << 7) | head[9]
+            f.seek(10 + size)
+        else:
+            f.seek(0)
+        start = f.read(4096).lstrip(b"\0")
+    # "ftyp" is the second word of an M4A; its first (the size) may have lost its zero bytes
+    if b"ftyp" in start[:8] or start[:4] in (b"RIFF", b"OggS", b"fLaC") or start[:8] == _ASF:
+        return False
+    aac = len(start) > 1 and start[0] == 0xFF and start[1] & 0xF6 == 0xF0
+    return not aac
+
+
 def detect_silence(path: Path, noise_db: int = -45, min_len: float = 0.8) -> Cuts:
     """All silent stretches longer than min_len seconds."""
     out = _run(
